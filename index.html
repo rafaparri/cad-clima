@@ -148,6 +148,9 @@ body.lt #cmdrow{background:#fff;border-color:#b9bfc7}
 body.lt #prompt a{color:#0b64a8}
 #cmd{flex:1;height:100%;border:0;background:none;outline:none;padding:0 .3rem;text-transform:uppercase;user-select:text}
 #cmd::placeholder{color:#8d96a3;text-transform:none}
+#updBar{position:fixed;left:50%;top:.6rem;transform:translateX(-50%);z-index:9999;display:none;align-items:center;gap:1rem;background:#2f343e;color:#fff;border:2px solid var(--acc);border-radius:6px;padding:.7rem 1rem;box-shadow:0 8px 24px #0009;font-size:1.05rem;max-width:90vw}
+#updBar button{white-space:nowrap}#updBar b{white-space:nowrap}
+#updBar span{color:#c8d0da;font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40vw}
 #acmp{position:absolute;left:2.2rem;bottom:calc(100% + 2px);min-width:22rem;background:#2f343e;border:1px solid #1f2329;box-shadow:0 6px 18px #0008;display:none}
 body.lt #acmp{background:#fff;border-color:#b9bfc7}
 #acmp div{padding:.25rem .7rem;white-space:nowrap;cursor:pointer;display:flex;gap:.8rem}
@@ -299,6 +302,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'1.9.2',d:'2026-12-03',t:['Aviso de versión nueva: aparece un botón «Actualizar ahora» sin tener que cerrar la app (se conserva el dibujo)','Comando ACTUALIZAR para comprobarlo a mano']},
   {v:'1.9.1',d:'2026-12-03',t:['Copiar y pegar entre dibujos: el portapapeles se comparte entre ventanas de CAD Clima y se conserva al cerrar','Al pegar en otro dibujo se crean las capas con su color y tipo de línea','Ctrl+X, Ctrl+Mayús+C y Ctrl+Mayús+V funcionan también con el cursor en la línea de comandos']},
   {v:'1.9',d:'2026-12-03',t:['Alias de comandos como ZWCAD/AutoCAD en castellano: E = ENCUADRE, B = BORRA, C = CÍRCULO, RR = RECORTA, AL = ALARGA, EQ = EQDIST, GI = GIRA, D = DESPLAZA…','Editor de alias (EDITARALIAS): juego castellano o inglés, alias propios e importar/exportar el archivo PGP']},
   {v:'1.8',d:'2026-11-27',t:['Formato propio .cadclima: Guardar (Ctrl+S) conserva todo para seguir editando (conductos, caudales, presentaciones, cajetín)','Guardar como: CAD Clima o DXF para ZWCAD','Cajetín: carga de plantilla propia DWG/DXF con campos (atributos o {CAMPO}) y cuadro de datos, CAJETIN']},
@@ -2835,6 +2839,24 @@ async function cInstallApp(){
   if(location.protocol==='file:'){msg('Abierto como archivo local: use «Crear acceso directo.vbs» de la carpeta de la app para abrirlo en su propia ventana, sin barra de direcciones.','e');return}
   msg('Use el icono de instalar de la barra de direcciones de Chrome o Edge (o menú ⋮ → Enviar, guardar y compartir → Instalar página como aplicación).','e');
 }
+/* ---------- aviso de versión nueva ---------- */
+const vcmp=(a,b)=>{const A=String(a).split('.').map(Number),B=String(b).split('.').map(Number);for(let i=0;i<Math.max(A.length,B.length);i++){const d=(A[i]||0)-(B[i]||0);if(d)return d}return 0};
+let updShown=null;
+async function checkUpdate(manual){
+  if(!/^https?:$/.test(location.protocol)||/claudeusercontent|claude\.ai/.test(location.hostname)){if(manual)msg('Esta vista no comprueba actualizaciones','e');return}
+  try{const t=await (await fetch(location.pathname.replace(/[^/]*$/,'')+'index.html?u='+Date.now(),{cache:'no-store'})).text();const m=t.match(/const CHANGELOG=\[\s*\{v:'([^']+)'[^}]*?t:\[([^\]]*)\]/);if(!m)return;
+    const nv=m[1];if(vcmp(nv,APPV.v)<=0){if(manual)msg('Ya tiene la última versión ('+APPV.v+')','c');return}
+    if(updShown===nv&&!manual)return;updShown=nv;
+    const items=[...m[2].matchAll(/'((?:[^'\\]|\\.)*)'/g)].map(x=>x[1]).slice(0,3);
+    let b=$('#updBar');if(!b){b=document.createElement('div');b.id='updBar';document.body.appendChild(b)}
+    b.innerHTML=`<b>Versión nueva ${esc(nv)} disponible</b><span>${esc(items.join(' · '))}</span><button class="btn pri" id="updGo">Actualizar ahora</button><button class="btn" id="updNo">Luego</button>`;
+    b.style.display='flex';
+    $('#updGo').onclick=async()=>{if(running){cancelReq()}try{save()}catch(e){}try{const r=await navigator.serviceWorker?.getRegistration();if(r)await r.update()}catch(e){}location.reload()};
+    $('#updNo').onclick=()=>{b.style.display='none'};
+  }catch(e){if(manual)msg('No se pudo comprobar (¿sin conexión?)','e')}
+}
+setTimeout(()=>checkUpdate(),8000);setInterval(()=>checkUpdate(),5*60*1000);
+addEventListener('focus',()=>{if(!updShown)checkUpdate()});
 if(/^https?:$/.test(location.protocol)&&'serviceWorker' in navigator&&!/claudeusercontent|claude\.ai/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{});
 function parseDXF(txt){
   const Ls=txt.split(/\r\n|\r|\n/),recs=[];let r=null;
@@ -3358,6 +3380,7 @@ const CMDS=[
   ['ESTIRA','S STRETCH','Estirar','Editar',cStretch,'Mueve los vértices que queden dentro de una ventana de captura.'],
   ['MATRIZ','AR ARRAY MATRIZR MATRIZPOLAR ARRAYRECT ARRAYPOLAR','Matriz','Editar',cArray,'Copias en filas y columnas, o alrededor de un centro.'],
   ['DESCOMP','X EXPLODE','Descomp.','Editar',cExplode,'Separa polilíneas, cotas, directrices, textos múltiples y símbolos en piezas.'],
+  ['ACTUALIZAR','UPDATE','Buscar actualización','Utilidades',()=>checkUpdate(true),'Comprueba si hay una versión nueva de CAD Clima y la instala sin cerrar la app.'],
   ['EDITARALIAS','ALIASEDIT ALIAS PGP','Alias de comandos','Utilidades',cAliasEdit,'Elige el juego de alias (castellano o inglés), crea los tuyos e importa o exporta el archivo PGP de ZWCAD/AutoCAD.'],
   ['APARIENCIA','ASPECTO THEME','Apariencia','Utilidades',cAppearance,'Tema de colores, color de acento, tipo de letra, tamaños de la interfaz y fondos de dibujo.'],
   ['ACERCADE','ABOUT VERSION','Acerca de','Utilidades',cAbout,'Versión del programa, fecha de actualización y novedades.'],
