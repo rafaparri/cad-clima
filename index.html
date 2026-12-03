@@ -299,6 +299,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'1.9.1',d:'2026-12-03',t:['Copiar y pegar entre dibujos: el portapapeles se comparte entre ventanas de CAD Clima y se conserva al cerrar','Al pegar en otro dibujo se crean las capas con su color y tipo de línea','Ctrl+X, Ctrl+Mayús+C y Ctrl+Mayús+V funcionan también con el cursor en la línea de comandos']},
   {v:'1.9',d:'2026-12-03',t:['Alias de comandos como ZWCAD/AutoCAD en castellano: E = ENCUADRE, B = BORRA, C = CÍRCULO, RR = RECORTA, AL = ALARGA, EQ = EQDIST, GI = GIRA, D = DESPLAZA…','Editor de alias (EDITARALIAS): juego castellano o inglés, alias propios e importar/exportar el archivo PGP']},
   {v:'1.8',d:'2026-11-27',t:['Formato propio .cadclima: Guardar (Ctrl+S) conserva todo para seguir editando (conductos, caudales, presentaciones, cajetín)','Guardar como: CAD Clima o DXF para ZWCAD','Cajetín: carga de plantilla propia DWG/DXF con campos (atributos o {CAMPO}) y cuadro de datos, CAJETIN']},
   {v:'1.7.1',d:'2026-11-27',t:['Vista previa de selección: el objeto bajo el cursor se resalta antes de hacer clic','Pinzamientos: también se pueden arrastrar (pulsar, mover y soltar) además de clic y clic','Pinzamientos más fáciles de acertar y la mira de designación respeta el tamaño de Opciones']},
@@ -1148,14 +1149,14 @@ function ctxMenu(x,y,items){
 /* ---------- portapapeles, aislamiento, orden, selección, utilidades ---------- */
 let recentIn=[];function pushRecentIn(v){recentIn=[v,...recentIn.filter(x=>x!==v)].slice(0,10)}
 async function cCutClip(){const s=ents.filter(e=>sel.has(e.id));if(!s.length){msg('Seleccione objetos antes de cortar (Ctrl+X)','e');return}cCopyClip();mod();for(const e of s)rem(e);sel.clear();msg(`${s.length} objeto(s) cortado(s) al portapapeles`)}
-async function cCopyBase(){const l=await gsel('Designe objetos');if(!l)return;const b=await gp('Precise punto base');clip={ents:l.map(clone),base:b};msg(`${l.length} objeto(s) copiado(s) con punto base`)}
+async function cCopyBase(){const l=await gsel('Designe objetos');if(!l)return;const b=await gp('Precise punto base');setClip(l,b);msg(`${l.length} objeto(s) copiado(s) con punto base`)}
 async function cPasteBlock(){
-  if(!clip){msg('El portapapeles está vacío (use Ctrl+C)','e');return}
+  if(!getClip()){msg('El portapapeles está vacío (use Ctrl+C)','e');return}
   const p=await gp('Precise punto de inserción',{prev:c=>clip.ents.slice(0,300).map(e=>applyM(clone(e),Tm(c[0]-clip.base[0],c[1]-clip.base[1])))});
-  const g=ngid++;for(const e of clip.ents){const c=applyM(clone(e),Tm(p[0]-clip.base[0],p[1]-clip.base[1]));c.g=g;ensureLayer(c.layer);add(c)}
+  const g=ngid++;for(const e of clip.ents){const c=applyM(clone(e),Tm(p[0]-clip.base[0],p[1]-clip.base[1]));c.g=g;clipLayer(c.layer);add(c)}
   msg('Pegado como un único grupo: se selecciona y se mueve como un bloque (los bloques con nombre aún no están disponibles)');
 }
-function cPasteOrig(){if(!clip){msg('El portapapeles está vacío (use Ctrl+C)','e');return}mod();const gm={};for(const e of clip.ents){const c=clone(e);if(c.g){gm[c.g]=gm[c.g]||ngid++;c.g=gm[c.g]}ensureLayer(c.layer);add(c)}msg(`${clip.ents.length} objeto(s) pegado(s) en las coordenadas originales`);after()}
+function cPasteOrig(){if(!getClip()){msg('El portapapeles está vacío (use Ctrl+C)','e');return}mod();const gm={};for(const e of clip.ents){const c=clone(e);if(c.g){gm[c.g]=gm[c.g]||ngid++;c.g=gm[c.g]}clipLayer(c.layer);add(c)}msg(`${clip.ents.length} objeto(s) pegado(s) en las coordenadas originales`);after()}
 async function cIsolate(){const l=await gsel('Designe objetos para aislar');if(!l)return;const keep=new Set(l.map(e=>e.id));let n=0;for(const e of ents)if(!keep.has(e.id)&&!isoHide.has(e.id)&&e.t!=='vp'){isoHide.add(e.id);n++}msg(`${n} objeto(s) ocultado(s). Para volver a verlos: botón derecho → Aislar → Terminar aislamiento de objetos (FINAISLAROBJETOS)`);draw()}
 async function cHideObj(){const l=await gsel('Designe objetos para ocultar');if(!l)return;for(const e of l)isoHide.add(e.id);msg(`${l.length} objeto(s) ocultado(s)`);draw()}
 function cUnisolate(){const n=isoHide.size;isoHide.clear();msg(n?`${n} objeto(s) visibles de nuevo`:'No hay objetos aislados ni ocultos');draw()}
@@ -2644,11 +2645,14 @@ async function cArray(){
     copyWith(M)}
   msg(`Matriz polar de ${n} elementos creada`);
 }
-function cCopyClip(){const s=ents.filter(e=>sel.has(e.id));if(!s.length){msg('Seleccione objetos antes de copiar (Ctrl+C)','e');return}let b=[Infinity,Infinity];for(const e of s){const q=bb(e);b=[Math.min(b[0],q[0]),Math.min(b[1],q[1])]}clip={ents:s.map(clone),base:b};msg(`${s.length} objeto(s) copiado(s) al portapapeles`)}
+function cCopyClip(){const s=ents.filter(e=>sel.has(e.id));if(!s.length){msg('Seleccione objetos antes de copiar (Ctrl+C)','e');return}let b=[Infinity,Infinity];for(const e of s){const q=bb(e);b=[Math.min(b[0],q[0]),Math.min(b[1],q[1])]}setClip(s,b);msg(`${s.length} objeto(s) copiado(s) al portapapeles`)}
+function setClip(l,b){const lay={};for(const e of l){const L=layerOf(e.layer);if(L)lay[L.name]={...L}}clip={ents:l.map(clone),base:b,lay,t:Date.now()};try{localStorage.setItem('cadclima.clip',JSON.stringify(clip))}catch(e){}}
+function getClip(){try{const o=JSON.parse(localStorage.getItem('cadclima.clip')||'null');if(o&&o.ents&&(!clip||(o.t||0)>(clip.t||0)))clip=o}catch(e){}return clip}
+function clipLayer(n){if(!layerOf(n)&&clip&&clip.lay&&clip.lay[n])layers.push({...clip.lay[n]});else ensureLayer(n)}
 async function cPaste(){
-  if(!clip){msg('El portapapeles está vacío (use Ctrl+C)','e');return}
+  if(!getClip()){msg('El portapapeles está vacío (use Ctrl+C)','e');return}
   const p=await gp('Punto de inserción (esquina inferior izquierda)',{prev:c=>clip.ents.slice(0,300).map(e=>applyM(clone(e),Tm(c[0]-clip.base[0],c[1]-clip.base[1])))});
-  const gm={};for(const e of clip.ents){const c=applyM(clone(e),Tm(p[0]-clip.base[0],p[1]-clip.base[1]));if(c.g){gm[c.g]=gm[c.g]||ngid++;c.g=gm[c.g]}ensureLayer(c.layer);add(c)}
+  const gm={};for(const e of clip.ents){const c=applyM(clone(e),Tm(p[0]-clip.base[0],p[1]-clip.base[1]));if(c.g){gm[c.g]=gm[c.g]||ngid++;c.g=gm[c.g]}clipLayer(c.layer);add(c)}
 }
 async function cEdit(){
   const r=await gpick('Designe el texto o la cota a editar');if(!r)return;editText(r.e);
@@ -4028,7 +4032,7 @@ document.addEventListener('keydown',ev=>{
   if((ev.ctrlKey||ev.metaKey)&&(k==='a'||k==='A')&&t!==inp&&!req){ev.preventDefault();selectAll();return}
   if((ev.ctrlKey||ev.metaKey)&&(k==='a'||k==='A')&&t===inp&&!inp.value&&!req){ev.preventDefault();selectAll();return}
   if((ev.ctrlKey||ev.metaKey)&&(k==='n'||k==='N')){ev.preventDefault();run('NUEVO');return}
-  if((ev.ctrlKey||ev.metaKey)&&t!==inp&&!req){const kl=k.toLowerCase();if(kl==='x'){ev.preventDefault();run('CORTARPP');return}if(ev.shiftKey&&kl==='c'){ev.preventDefault();run('COPIABASE');return}if(ev.shiftKey&&kl==='v'){ev.preventDefault();run('PEGABLOQUE');return}}
+  if((ev.ctrlKey||ev.metaKey)&&(t!==inp||!inp.value)&&!req){const kl=k.toLowerCase();if(kl==='x'){ev.preventDefault();run('CORTARPP');return}if(ev.shiftKey&&kl==='c'){ev.preventDefault();run('COPIABASE');return}if(ev.shiftKey&&kl==='v'){ev.preventDefault();run('PEGABLOQUE');return}}
   if(!req&&acmpList.length&&(k==='ArrowDown'||k==='ArrowUp')){ev.preventDefault();acmpIdx=(acmpIdx+(k==='ArrowDown'?1:acmpList.length-1))%acmpList.length;acmpPick={n:acmpList[acmpIdx].n,nav:true};acmpRender();return}
   if(!req&&acmpList.length&&k==='Tab'){ev.preventDefault();inp.value=acmpList[Math.max(0,acmpIdx)].a;acmpUpdate();return}
   if(!req&&!acmpList.length&&cmdHist.length&&(k==='ArrowUp'||k==='ArrowDown')){ev.preventDefault();cmdHI=Math.max(0,Math.min(cmdHist.length,cmdHI+(k==='ArrowUp'?-1:1)));inp.value=cmdHist[cmdHI]||'';inp.focus();return}
@@ -4038,7 +4042,7 @@ document.addEventListener('keydown',ev=>{
   if(k==='F10'){ev.preventDefault();setTg('polar','#tPolar','Polar');return}
   if(k==='F11'){ev.preventDefault();setTg('otrack','#tTrack','Rastreo');return}
   if(k==='Tab'&&req&&req.kind==='pt'){ev.preventDefault();if(cands.length>1){candIdx=(candIdx+1)%cands.length;snap=cands[candIdx];curPt=computePoint();draw()}return}
-  if((ev.ctrlKey||ev.metaKey)&&!ev.altKey){const kl=k.toLowerCase();if(kl==='z'){ev.preventDefault();if(running)cancelReq();undo();return}if(kl==='y'){ev.preventDefault();if(running)cancelReq();redo();return}if(kl==='p'){ev.preventDefault();run('TRAZAR');return}if(kl==='c'&&!req&&sel.size&&!(t===inp&&inp.selectionStart!==inp.selectionEnd)){ev.preventDefault();cCopyClip();return}if(kl==='v'&&!req&&clip&&!inp.value){ev.preventDefault();run('PEGARPP');return}if(kl==='s'&&ev.shiftKey){ev.preventDefault();run('GUARDARCOMO');return}if(kl==='s'){ev.preventDefault();run('GUARDAR');return}if(kl==='o'){ev.preventDefault();run('ABRIR');return}return}
+  if((ev.ctrlKey||ev.metaKey)&&!ev.altKey){const kl=k.toLowerCase();if(kl==='z'){ev.preventDefault();if(running)cancelReq();undo();return}if(kl==='y'){ev.preventDefault();if(running)cancelReq();redo();return}if(kl==='p'){ev.preventDefault();run('TRAZAR');return}if(kl==='c'&&!req&&sel.size&&!(t===inp&&inp.selectionStart!==inp.selectionEnd)){ev.preventDefault();cCopyClip();return}if(kl==='v'&&!req&&!inp.value&&getClip()){ev.preventDefault();run('PEGARPP');return}if(kl==='s'&&ev.shiftKey){ev.preventDefault();run('GUARDARCOMO');return}if(kl==='s'){ev.preventDefault();run('GUARDAR');return}if(kl==='o'){ev.preventDefault();run('ABRIR');return}return}
   if(k==='Escape'){ev.preventDefault();closeMenu();acmpHide();$('#appm').classList.remove('open');$('#hist').classList.remove('big');inp.value='';if(req)cancelReq();else if(hotG.length){hotG=[];draw()}else{sel.clear();win=null;refresh();draw()}return}
   if(k==='Enter'||(k===' '&&!(req&&req.kind==='txt'))){ev.preventDefault();const v=inp.value;inp.value='';if(req&&v.trim()&&(req.kind==='pt'||req.kind==='num'))pushRecentIn(v.trim());submit(v);return}
   if((k==='Delete'||k==='Supr')&&!req&&!inp.value){if(sel.size){ev.preventDefault();run('BORRA')}return}
