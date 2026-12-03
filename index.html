@@ -299,6 +299,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'1.9',d:'2026-12-03',t:['Alias de comandos como ZWCAD/AutoCAD en castellano: E = ENCUADRE, B = BORRA, C = CÍRCULO, RR = RECORTA, AL = ALARGA, EQ = EQDIST, GI = GIRA, D = DESPLAZA…','Editor de alias (EDITARALIAS): juego castellano o inglés, alias propios e importar/exportar el archivo PGP']},
   {v:'1.8',d:'2026-11-27',t:['Formato propio .cadclima: Guardar (Ctrl+S) conserva todo para seguir editando (conductos, caudales, presentaciones, cajetín)','Guardar como: CAD Clima o DXF para ZWCAD','Cajetín: carga de plantilla propia DWG/DXF con campos (atributos o {CAMPO}) y cuadro de datos, CAJETIN']},
   {v:'1.7.1',d:'2026-11-27',t:['Vista previa de selección: el objeto bajo el cursor se resalta antes de hacer clic','Pinzamientos: también se pueden arrastrar (pulsar, mover y soltar) además de clic y clic','Pinzamientos más fáciles de acertar y la mira de designación respeta el tamaño de Opciones']},
   {v:'1.7',d:'2026-11-27',t:['Cinta de opciones como ZWCAD 2024: pestañas Inicio, Anotar, Insertar, Vistas, Herramientas, Administrar, Exportar y Exprés','Botones con desplegable (Círculo, Arco, Polilínea, Matriz, Lineal, Pegar…) y lanzadores de cuadro en los grupos','CÍRCULO y ARCO con todas sus opciones: 2P, 3P, Ttr, tan-tan-tan, inicio-centro-fin, inicio-fin-radio, continuar…','Paleta Propiedades acoplada a la izquierda con General, Vista y Varios','Barra de acceso rápido y título como ZWCAD']},
@@ -1174,7 +1175,7 @@ function cSelSimilar(){const base=ents.filter(e=>sel.has(e.id));if(!base.length)
 async function cAddSelected(){
   let e=ents.find(o=>sel.has(o.id));if(!e){const r=await gpick('Designe objeto');if(!r)return;e=r.e}
   const M={line:'LINEA',pline:'POL',circle:'CIRCULO',arc:'ARCO',text:'TEXTO',mtext:'TEXTOM',rdim:e.dia?'ACODIAMETRO':'ACORADIO',adim:e.arc?'ACOARCO':'ACOANGULO',ldr:'DIRECTRIZM',point:'PUNTO',xline:'LINEAX',dim:e.al?'ACOALINEADA':'ACOLINEAL',img:'IMAGEN'},c=M[e.t];
-  if(!c||!ALIAS[c]){msg('Agregar seleccionado no está disponible para este tipo de objeto','e');return}
+  if(!c||!cmdOf(c)){msg('Agregar seleccionado no está disponible para este tipo de objeto','e');return}
   const sv={cur,CECOL,CELT,CELW,CDS,CMS};cur=e.layer||cur;CECOL=e.color!=null?e.color:null;CELT=e.lt||'BYLAYER';CELW=e.lw!=null?e.lw:null;if(e.ds&&DSTY[e.ds])CDS=e.ds;if(e.ms&&MSTY[e.ms])CMS=e.ms;
   sel.clear();refresh();await run(c);const ctx=running;
   const back=()=>{cur=sv.cur;CECOL=sv.CECOL;CELT=sv.CELT;CELW=sv.CELW;CDS=sv.CDS;CMS=sv.CMS;refresh()};if(ctx&&ctx.p)ctx.p.finally(back);else back();
@@ -1263,7 +1264,7 @@ function dimSubmenus(l){
     {t:'Estilo de cota',sub:[{t:'Guardar como nuevo estilo…',fn:()=>{const e=ds[0];dialog('Nuevo estilo de cota',`<label class="pr"><span>Nombre del estilo</span><input id="nsN" class="inp" value="${esc((e.ds||CDS)+' (copia)')}"></label>`,[['Cancelar'],['Aceptar',()=>{const n=$('#nsN').value.trim();if(!n)return;mod();DSTY[n]={...DV0,...(DSTY[e.ds]||DSTY[CDS]),...(e.dso||{})};for(const d of ds){d.ds=n;delete d.dso;delete d._bb}msg('Estilo «'+n+'» creado');after()},true]])}},null,
       ...Object.keys(DSTY).map(n=>({t:n+(ds.every(e=>e.ds===n)?'  ✓':''),fn:()=>{mod();for(const e of ds){e.ds=n;delete e.dso;delete e._bb}after()}}))]}];
 }
-function recentItems(){const o=[],seen=new Set();for(let i=cmdHist.length-1;i>=0&&o.length<10;i--){const n=cmdHist[i];if(seen.has(n)||!ALIAS[n])continue;seen.add(n);o.push({t:ALIAS[n].label+' ('+n+')',fn:()=>run(n)})}return o}
+function recentItems(){const o=[],seen=new Set();for(let i=cmdHist.length-1;i>=0&&o.length<10;i--){const n=cmdHist[i];if(seen.has(n)||!cmdOf(n))continue;seen.add(n);o.push({t:cmdOf(n).label+' ('+n+')',fn:()=>run(n)})}return o}
 function selectAll(){sel.clear();for(const e of ents)if(vis(e))sel.add(e.id);refresh();draw();msg(`${sel.size} objetos seleccionados`)}
 function rightClick(x,y,dt){
   const zPrev=()=>{const v=zoomStack.pop();if(v){Object.assign(baseView(),v);syncView();draw()}};
@@ -1284,7 +1285,7 @@ function rightClick(x,y,dt){
       it.push(null,{t:'Encuadre',fn:()=>msg('Encuadre transparente: arrastre con el botón central (rueda) del ratón')},{t:'Zoom',fn:()=>msg('Zoom transparente: use la rueda del ratón')},null,{t:'Calculadora rápida',fn:()=>cQuickCalc()});
       ctxMenu(x,y,it);return;
     }
-    const rep1=lastCmd&&ALIAS[lastCmd]?[{t:'Repetir '+ALIAS[lastCmd].label+' ('+lastCmd+')',fn:()=>run(lastCmd)}]:[];
+    const rep1=lastCmd&&cmdOf(lastCmd)?[{t:'Repetir '+cmdOf(lastCmd).label+' ('+lastCmd+')',fn:()=>run(lastCmd)}]:[];
     const base=rep1.concat([{t:'Entrada reciente',sub:recentItems()}]);
     const hasSel=sel.size>0;
     const clipSub=[{t:'Cortar',k:'Ctrl+X',fn:()=>run('CORTARPP'),dis:!hasSel},{t:'Copiar',k:'Ctrl+C',fn:cCopyClip,dis:!hasSel},{t:'Copiar con punto base',k:'Ctrl+Mayús+C',fn:()=>run('COPIABASE'),dis:!hasSel},{t:'Pegar',k:'Ctrl+V',fn:()=>run('PEGARPP'),dis:!clip},{t:'Pegar como bloque',k:'Ctrl+Mayús+V',fn:()=>run('PEGABLOQUE'),dis:!clip},{t:'Pegar en coordenadas originales',fn:()=>run('PEGAORIG'),dis:!clip}];
@@ -1516,7 +1517,7 @@ function ask(kind,prompt,o={}){return new Promise((res,rej)=>{if(macroPend&&runn
     if(keys.includes(tk)||(o.kws||[]).includes(tk)){macroQ.shift();setTimeout(()=>{if(req===my)submit(tk)},0)}}
 })}
 let macroPend=null;
-function runMacro(m){const t=m.split('|');const c=t.shift();if(!ALIAS[c]){msg('«'+cmdInfo(c).label+'» todavía no está disponible en CAD Clima 2D.','e');return}macroPend={n:ALIAS[c].n,t};run(c)}
+function runMacro(m){const t=m.split('|');const c=t.shift();if(!cmdOf(c)){msg('«'+cmdInfo(c).label+'» todavía no está disponible en CAD Clima 2D.','e');return}macroPend={n:cmdOf(c).n,t};run(c)}
 function resolveReq(v){const r=req;if(!r)return;req=null;clearSnap();if(Array.isArray(v)&&v.length===2&&typeof v[0]==='number')lastPt=v;r.res(v)}
 function cancelReq(){macroQ=[];const r=req;req=null;clearSnap();win=null;if(r)r.rej(new Cancel())}
 const gp=(p,o={})=>ask('pt',p,o);
@@ -1540,7 +1541,7 @@ function submit(raw){
     if(!v){if(running)return;if(lastCmd)run(lastCmd);return}
     const sug=acmpPick;acmpPick=null;
     if(sug&&sug.nav){run(sug.n);return}
-    const vn=v.toUpperCase().replace(/^[_.\-+']+/,'');if(ALIAS[vn]||PEND[vn]||!sug){run(v);return}
+    const vn=v.toUpperCase().replace(/^[_.\-+']+/,'');if(ALIAS[vn]||PEND[vn]||!sug){run(v,true);return}
     run(sug.n);return;
   }
   const r=req,V=v.toUpperCase();
@@ -1560,10 +1561,10 @@ function submit(raw){
   if(r.kind==='pick'){if(!v)resolveReq(null);else if(r.kws&&r.kws.includes(V))resolveReq(V);else msg('Designe un objeto con el ratón','e');return}
 }
 let ALIAS={};
-async function run(name){
+async function run(name,typed){
   const raw=String(typeof name==='object'?'':name).toUpperCase(),nm=raw.replace(/^[_.\-+']+/,'');
-  const c=typeof name==='object'?name:(ALIAS[raw.replace(/^[_.+']+/,'')]||ALIAS[nm]||(DVAR[nm]?{n:nm,label:'Variable '+nm,f:()=>cDimVar(nm)}:null));
-  if(!c){const p=PEND[nm];if(p){msg(`${p[0]}${p[1]?' ('+p[1].split(' ')[0]+')':''}: ${p[2]}. Todavía no está disponible; está en la lista de pendientes (escriba COMANDOS para ver el estado).`,'e')}else msg(`Comando desconocido: «${name}». Escriba COMANDOS para ver la lista.`,'e');return}
+  const c=typeof name==='object'?name:((typed?null:CMDN[nm])||ALIAS[raw.replace(/^[_.+']+/,'')]||ALIAS[nm]||CMDN[nm]||(DVAR[nm]?{n:nm,label:'Variable '+nm,f:()=>cDimVar(nm)}:null));
+  if(!c){const p=PEND[raw.replace(/^[_.+']+/,'')]||PEND[nm];if(p){msg(`${p[0]}${aliasShow(p[0],true)?' ('+aliasShow(p[0],true).split(', ')[0]+')':''}: ${p[2]}. Todavía no está disponible; está en la lista de pendientes (escriba COMANDOS para ver el estado).`,'e')}else msg(`Comando desconocido: «${name}». Escriba COMANDOS para ver la lista.`,'e');return}
   if(running){cancelReq();try{await running.p}catch(e){}}
   const ctx={name:c.n,dirty:false};running=ctx;if(c.n!=='__'){lastCmd=c.n;if(cmdHist[cmdHist.length-1]!==c.n)cmdHist.push(c.n);cmdHI=cmdHist.length;msg('Comando: '+c.label+' ('+c.n+')','c')}
   ctx.p=(async()=>{try{await c.f()}catch(e){if(e instanceof Cancel)msg('*Cancelar*');else{console.error(e);msg('Error: '+e.message,'e')}}finally{if(req)cancelReq();if(running===ctx)running=null;win=null;setPrompt();after();if(c.ext)zoomExt()}})();
@@ -3313,12 +3314,12 @@ const PENDING=[
 ['MEDIRGEOM_AREA','','',''] ];
 const PEND={};for(const [n,al,d,g] of PENDING){if(!d)continue;PEND[n]=[n,al,d,g];for(const a of al.split(' '))if(a)PEND[a]=[n,al,d,g]}
 function cCommands(){
-  const OWN=new Set(['BORRACOTAS','PNG','COMANDOS','APLICARESTILOCOTA']),rowsA=CMDS.filter(c=>c[3]!=='Clima'&&!OWN.has(c[0])).map(c=>({n:c[0],al:c[1],d:c[5],g:c[3],ok:1})),rowsC=CMDS.filter(c=>c[3]==='Clima'||OWN.has(c[0])).map(c=>({n:c[0],al:c[1],d:c[5],g:'Propio',ok:2})),rowsP=PENDING.filter(p=>p[2]).map(p=>({n:p[0],al:p[1],d:p[2],g:p[3],ok:0}));
+  const OWN=new Set(['BORRACOTAS','PNG','COMANDOS','APLICARESTILOCOTA']),rowsA=CMDS.filter(c=>c[3]!=='Clima'&&!OWN.has(c[0])).map(c=>({n:c[0],al:aliasShow(c[0]),d:c[5],g:c[3],ok:1})),rowsC=CMDS.filter(c=>c[3]==='Clima'||OWN.has(c[0])).map(c=>({n:c[0],al:aliasShow(c[0]),d:c[5],g:'Propio',ok:2})),rowsP=PENDING.filter(p=>p[2]).map(p=>({n:p[0],al:aliasShow(p[0],true),d:p[2],g:p[3],ok:0}));
   const all=rowsA.concat(rowsC,rowsP),tot=rowsA.length+rowsP.length;
   dialog('Comandos de AutoCAD 2D',`<p style="margin:0 0 8px"><b>${rowsA.length}</b> de ${tot} comandos 2D disponibles (${Math.round(rowsA.length/tot*100)} %), más ${rowsC.length} comandos propios (clima y utilidades). Quedan fuera 3D, render, nubes de puntos, mallas y servicios en la nube.</p>
   <div class="row" style="margin-bottom:8px"><input id="cmQ" class="inp" placeholder="Buscar comando, alias o descripción"><select id="cmF" class="inp" style="flex:none;width:auto"><option value="">Todos</option><option value="1">Disponibles</option><option value="0">Pendientes</option></select></div>
   <div class="scroll" style="max-height:55vh;overflow-y:auto"><table class="lmt"><thead><tr><th>Comando</th><th>Alias</th><th>Descripción</th><th>Grupo</th><th>Estado</th></tr></thead><tbody id="cmB"></tbody></table></div>`,[['Cerrar',null,true]],true);
-  const draw2=()=>{const q=$('#cmQ').value.trim().toUpperCase(),fl=$('#cmF').value;$('#cmB').innerHTML=all.filter(r=>(fl===''||(fl==='1'?r.ok>0:r.ok===0))&&(!q||(r.n+' '+r.al+' '+r.d).toUpperCase().includes(q))).map(r=>`<tr><td><b>${r.n}</b></td><td>${esc(r.al.split(' ').filter(a=>a&&a!==r.n).slice(0,4).join(', '))}</td><td>${esc(r.d)}</td><td>${esc(r.g)}</td><td style="color:${r.ok?'#4cc35a':'var(--warn)'};white-space:nowrap">${r.ok?'Disponible':'Pendiente'}</td></tr>`).join('')};
+  const draw2=()=>{const q=$('#cmQ').value.trim().toUpperCase(),fl=$('#cmF').value;$('#cmB').innerHTML=all.filter(r=>(fl===''||(fl==='1'?r.ok>0:r.ok===0))&&(!q||(r.n+' '+r.al+' '+r.d).toUpperCase().includes(q))).map(r=>`<tr><td><b>${r.n}</b></td><td>${esc(r.al)}</td><td>${esc(r.d)}</td><td>${esc(r.g)}</td><td style="color:${r.ok?'#4cc35a':'var(--warn)'};white-space:nowrap">${r.ok?'Disponible':'Pendiente'}</td></tr>`).join('')};
   $('#cmQ').oninput=draw2;$('#cmF').onchange=draw2;draw2();setTimeout(()=>$('#cmQ').focus(),30);
 }
 
@@ -3353,6 +3354,7 @@ const CMDS=[
   ['ESTIRA','S STRETCH','Estirar','Editar',cStretch,'Mueve los vértices que queden dentro de una ventana de captura.'],
   ['MATRIZ','AR ARRAY MATRIZR MATRIZPOLAR ARRAYRECT ARRAYPOLAR','Matriz','Editar',cArray,'Copias en filas y columnas, o alrededor de un centro.'],
   ['DESCOMP','X EXPLODE','Descomp.','Editar',cExplode,'Separa polilíneas, cotas, directrices, textos múltiples y símbolos en piezas.'],
+  ['EDITARALIAS','ALIASEDIT ALIAS PGP','Alias de comandos','Utilidades',cAliasEdit,'Elige el juego de alias (castellano o inglés), crea los tuyos e importa o exporta el archivo PGP de ZWCAD/AutoCAD.'],
   ['APARIENCIA','ASPECTO THEME','Apariencia','Utilidades',cAppearance,'Tema de colores, color de acento, tipo de letra, tamaños de la interfaz y fondos de dibujo.'],
   ['ACERCADE','ABOUT VERSION','Acerca de','Utilidades',cAbout,'Versión del programa, fecha de actualización y novedades.'],
   ['INSTALARAPP','INSTALAR','Instalar como aplicación','Utilidades',cInstallApp,'Instala CAD Clima 2D como aplicación de escritorio, en su propia ventana y sin conexión.'],
@@ -3667,13 +3669,64 @@ const RIB={
     {t:'Datos',cols:['ACISIN','OLE','HIPERVINCULO',['EXTRACDATOS','ACTDATOS'],'VINCULODATOS','NUBEPUNTOS']}],
   vista:[{t:'Navegar',cols:['ZOOM','ENCUADRE',['REDIBUJA','REGEN','LIMPIARPANTALLA']]},{t:'Ventanas',cols:['VMULT',['ESPACIOM','ESPACIOP']]},{t:'Paletas',cols:['PROPIEDADES','CAPA',['PROPIEDADESRAPIDAS','CALCURAPIDA']]},{t:'Interfaz',cols:['APARIENCIA','OPCIONES',['BOTONDERECHO','REFENT']]}],
   herram:[{t:'Consulta',cols:['DIST',['AREA','LIST','ID'],['MEDIRGEOM']]},{t:'Selección',cols:['SELECR',['SELECCSIMILAR','BUSCAR']]},{t:'Utilidades',cols:['CALCURAPIDA','COMANDOS','INSTALARAPP']}],
-  admin:[{t:'Estilos',cols:[{c:'ESTILO',l:'Estilo de texto'},'ACOESTIL','ESTILDIRECTRIZM',['TIPOLIN','ESCALATL','GROSORLIN']]},{t:'Dibujo',cols:['LIMPIA','UNIDADES',['RENOMBRA','AUDIT','RECUPERA']]},{t:'Personalizar',cols:['OPCIONES','BOTONDERECHO','APARIENCIA']}],
+  admin:[{t:'Estilos',cols:[{c:'ESTILO',l:'Estilo de texto'},'ACOESTIL','ESTILDIRECTRIZM',['TIPOLIN','ESCALATL','GROSORLIN']]},{t:'Dibujo',cols:['LIMPIA','UNIDADES',['RENOMBRA','AUDIT','RECUPERA']]},{t:'Personalizar',cols:['OPCIONES','BOTONDERECHO','APARIENCIA','EDITARALIAS']}],
   salida:[{t:'Trazar',cols:['TRAZAR','CONFIGPAG','CAJETIN']},{t:'Exportar',cols:['GUARDAR','GUARDARDXF','PNG']},{t:'Importar',cols:['ABRIR','IMPORTARPDF']}],
   expres:[{t:'Herramientas exprés',cols:['BORRACOTAS',['AISLAROBJETOS','OCULTAROBJETOS','FINAISLAROBJETOS'],['PEGAORIG','ORDENAOBJETOS','SELECCSIMILAR']]}],
   clima:[{t:'Conductos y redes',cols:['CONDUCTO','EDITCONDUCTO','PREDIMENSIONAR','TUBERIA','MURO']},{t:'Difusión',cols:['DIFUSOR','REJILLA']},{t:'Equipos',cols:['UI','CASSETTE','UE']}],
   pres:[{t:'Presentación',cols:['PRESENTACION','CONFIGPAG','CAJETIN']},{t:'Ventanas de presentación',cols:['VMULT',['ESPACIOM','ESPACIOP']]}]};
-ALIAS={};{const objs=CMDS.map(([n,al,label,grp,f,desc])=>({n,al,label,f,desc}));for(const c of objs)for(const a of c.al.split(' '))if(a)ALIAS[a]=c;for(const c of objs)ALIAS[c.n]=c}
-const cmdInfo=n=>{const c=ALIAS[n];if(c)return {ok:true,label:c.label,desc:c.desc};const p=PEND[n];if(p)return {ok:false,label:p[2],desc:'Todavía no está disponible en CAD Clima 2D'};return {ok:false,label:RL[n]||n,desc:'Todavía no está disponible en CAD Clima 2D'}};
+/* ---------- alias de comandos (como el archivo PGP de ZWCAD/AutoCAD) ---------- */
+const ALIAS_ES={A:'ARCO',AA:'AREA',AL:'ALARGA',ALI:'ALINEAR',B:'BORRA',BL:'BLOQUE',C:'CIRCULO',CA:'CAPA',CO:'COPIA',CP:'COPIA',CHA:'CHAFLAN',D:'DESPLAZA',DI:'DIST',DIV:'DIVIDE',DP:'DESCOMP',X:'DESCOMP',
+  E:'ENCUADRE',EI:'ESTIRA',EL:'ELIPSE',EQ:'DESFASE',ES:'ESCALA',EST:'ESTILO',EC:'ESCALATL',EM:'ESPACIOM',EP:'ESPACIOP',GI:'GIRA',GR:'GRADUA',I:'INSERT',IG:'IGUALARPROP',IP:'IGUALARPROP',
+  L:'LINEA',LI:'LIST',LG:'LONGITUD',LX:'LINEAX',M:'MATRIZ',MP:'EMPALME',MV:'VMULT',P:'PARTE',PL:'POL',PU:'PUNTO',PR:'PROPIEDADES',R:'REDIBUJA',RE:'REDIBUJA',RT:'REDIBUJA',RG:'REGEN',RGT:'REGEN',
+  REC:'RECTANG',REF:'REFENT',RR:'RECORTA',SI:'SIMETRIA',SO:'SOMBREA',SB:'SOMBREA',SOL:'SOLIDO',T:'TEXTOM',TX:'TEXTO',TL:'TIPOLIN',U:'UNIR',H:'U',Z:'ZOOM',COL:'COLOR',DRM:'DIRECTRIZM',
+  AES:'ACOESTIL',ACOEST:'ACOESTIL',DCOTA:'ACOESTIL',ACOLIN:'ACOLINEAL',ACOALI:'ACOALINEADA',ACORAD:'ACORADIO',ACODIA:'ACODIAMETRO',ACOANG:'ACOANGULO',ACOCON:'ACOCONTINUA',ACOLINE:'ACOLINEABASE',ACOREMP:'ACOREMPLAZAR'};
+const ALIAS_PROF={es:'Castellano (AutoCAD / ZWCAD en español)',en:'Inglés (AutoCAD / ZWCAD en inglés)'};
+let ALCFG={prof:'es',user:{}};try{const o=JSON.parse(localStorage.getItem('cadclima.alias')||'null');if(o&&typeof o==='object'){ALCFG.prof=o.prof==='en'?'en':'es';ALCFG.user=o.user||{}}}catch(e){}
+let CMDN={};
+const cmdOf=n=>CMDN[n]||ALIAS[n];
+function buildAlias(){
+  const objs=CMDS.map(([n,al,label,grp,f,desc])=>({n,al,label,f,desc}));CMDN={};ALIAS={};
+  for(const c of objs)for(const a of c.al.split(' '))if(a)ALIAS[a]=c;for(const c of objs){ALIAS[c.n]=c;CMDN[c.n]=c}
+  for(const k of Object.keys(PEND))if(PEND[k].al_)delete PEND[k];
+  const base={...ALIAS};
+  const put=(a,t)=>{a=String(a).toUpperCase().trim();t=String(t).toUpperCase().trim().replace(/^[_.\-+']+/,'');if(!a||!t)return false;const c=CMDN[t]||base[t];if(c){ALIAS[a]=c;if(PEND[a]&&PEND[a].al_)delete PEND[a];return true}
+    const p=PEND[t];if(p){delete ALIAS[a];const q=[...p];q.al_=1;PEND[a]=q;return true}return false};
+  if(ALCFG.prof==='es')for(const [a,t] of Object.entries(ALIAS_ES))put(a,t);
+  for(const [a,t] of Object.entries(ALCFG.user))put(a,t);
+}
+function aliasShow(n,pend){
+  const own=new Set(),eng=new Set();for(const r of CMDS.concat(PENDING))if(r[0]===n)for(const a of (r[1]||'').split(' '))if(a)eng.add(a);
+  const all=pend?Object.keys(PEND).filter(a=>PEND[a][0]===n&&a!==n&&!ALIAS[a]):aliasesOf(n);
+  const es=all.filter(a=>(ALCFG.prof==='es'&&ALIAS_ES[a])||ALCFG.user[a]||!eng.has(a));
+  if(ALCFG.prof!=='es')return all.slice(0,4).join(', ');
+  const short=all.filter(a=>!es.includes(a)&&a.length<=3);
+  return (es.length?es:short).sort((a,b)=>a.length-b.length).slice(0,4).join(', ');
+}
+function aliasesOf(n){return Object.keys(ALIAS).filter(a=>ALIAS[a].n===n&&a!==n).sort((a,b)=>a.length-b.length||a.localeCompare(b))}
+function saveAlias(){try{localStorage.setItem('cadclima.alias',JSON.stringify(ALCFG))}catch(e){}buildAlias()}
+function parsePgp(txt){const out={};let n=0,bad=[];for(const ln of txt.split(/\r?\n/)){const m=ln.match(/^\s*([^;,\s]+)\s*,\s*\*\s*([^\s;]+)/);if(!m)continue;n++;const a=m[1].toUpperCase(),t=m[2].toUpperCase().replace(/^[_.\-+']+/,'');if(CMDN[t]||ALIAS[t]||PEND[t])out[a]=t;else bad.push(a+' → '+t)}return {out,n,bad}}
+function cAliasEdit(){
+  const rows=()=>Object.entries(ALCFG.user).sort((a,b)=>a[0].localeCompare(b[0])).map(([a,t])=>`<tr><td><input class="inp" data-a value="${esc(a)}" style="width:6rem"></td><td><input class="inp" data-t value="${esc(t)}"></td><td><button class="btn" data-del>✕</button></td></tr>`).join('');
+  dialog('Alias de comandos',`<label class="pr"><span>Juego de alias</span><select id="alP" class="inp">${Object.entries(ALIAS_PROF).map(([k,v])=>`<option value="${k}"${ALCFG.prof===k?' selected':''}>${v}</option>`).join('')}</select></label>
+    <p class="tip" style="margin:.4rem 0">Castellano: E = ENCUADRE, B = BORRA, C = CÍRCULO, RR = RECORTA, AL = ALARGA, EQ = EQDIST, GI = GIRA, D = DESPLAZA, CO/CP = COPIA, SI = SIMETRÍA, MP = EMPALME, P = PARTE, U = UNIR, H = deshacer… Los nombres completos en inglés (LINE, TRIM, MOVE…) funcionan siempre.</p>
+    <p style="margin:.6rem 0 .3rem"><b>Mis alias</b> (mandan sobre el juego elegido; también puede importar su archivo <b>zwcad.pgp</b> o <b>acad.pgp</b>)</p>
+    <div class="scroll" style="max-height:30vh;overflow-y:auto"><table class="lmt"><thead><tr><th>Alias</th><th>Comando</th><th></th></tr></thead><tbody id="alU">${rows()}</tbody></table></div>
+    <button class="btn" id="alAdd" style="margin-top:.4rem">+ Añadir alias</button>
+    <div class="row" style="margin-top:.8rem"><input id="alQ" class="inp" placeholder="Probar o buscar: escriba un alias o un comando"></div>
+    <div id="alR" class="tip" style="margin-top:.3rem;min-height:1.4em"></div>`,
+    [['Importar PGP…',()=>{cjPick=async f=>{const r=parsePgp(await f.text());const k=Object.keys(r.out).length;if(!k){msg('No se encontraron alias en '+f.name,'e');return}ALCFG.user={...ALCFG.user,...r.out};saveAlias();msg(`Importados ${k} alias de ${f.name}`+(r.bad.length?` · ${r.bad.length} de comandos que CAD Clima no tiene (se ignoran)`:''),'c');cAliasEdit()};const f=$('#file');f.accept='.pgp,.PGP,.txt';f.value='';f.click()}],
+     ['Exportar PGP',()=>{const L=[';  Alias de CAD Clima 2D — formato PGP de ZWCAD/AutoCAD',';  Juego: '+ALIAS_PROF[ALCFG.prof],''];for(const a of Object.keys(ALIAS).sort()){const c=ALIAS[a];if(a!==c.n&&a.length<=8&&!/^[A-Z]{9,}$/.test(a))L.push(a.padEnd(8)+', *'+c.n)}saveOut('cadclima.pgp',L.join('\r\n'))}],
+     ['Restablecer',()=>{ALCFG={prof:'es',user:{}};saveAlias();msg('Alias restablecidos (castellano)','c')}],['Cancelar'],
+     ['Aceptar',()=>{const u={};let bad=[];for(const tr of document.querySelectorAll('#alU tr')){const a=tr.querySelector('[data-a]').value.trim().toUpperCase(),t=tr.querySelector('[data-t]').value.trim().toUpperCase().replace(/^[_.\-+']+/,'');if(!a||!t)continue;if(CMDN[t]||ALIAS[t]||PEND[t])u[a]=(CMDN[t]||ALIAS[t]||{n:t}).n||t;else bad.push(a)}
+       ALCFG.prof=$('#alP').value;ALCFG.user=u;saveAlias();msg('Alias guardados'+(bad.length?' · no reconocidos: '+bad.join(', '):''),bad.length?'e':'c')},true]],true);
+  const B=$('#alU');B.onclick=ev=>{const d=ev.target.closest('[data-del]');if(d)d.closest('tr').remove()};
+  $('#alAdd').onclick=()=>{B.insertAdjacentHTML('beforeend',`<tr><td><input class="inp" data-a style="width:6rem"></td><td><input class="inp" data-t placeholder="p. ej. RECORTA"></td><td><button class="btn" data-del>✕</button></td></tr>`);B.lastElementChild.querySelector('input').focus()};
+  $('#alQ').oninput=()=>{const q=$('#alQ').value.trim().toUpperCase();if(!q){$('#alR').textContent='';return}const c=ALIAS[q];
+    if(c){$('#alR').innerHTML=`<b>${esc(q)}</b> → ${esc(c.n)} (${esc(c.label)}). Alias de este comando: ${esc(aliasesOf(c.n).slice(0,6).join(', '))}`;return}
+    const p=PEND[q];$('#alR').innerHTML=p?`<b>${esc(q)}</b> → ${esc(p[0])}: todavía no disponible`:'Sin coincidencia'};
+}
+buildAlias();
+const cmdInfo=n=>{const c=cmdOf(n);if(c)return {ok:true,label:c.label,desc:c.desc};const p=PEND[n];if(p)return {ok:false,label:p[2],desc:'Todavía no está disponible en CAD Clima 2D'};return {ok:false,label:RL[n]||n,desc:'Todavía no está disponible en CAD Clima 2D'}};
 let ddReg=[];
 function btnHtml(spec,big){
   const o=typeof spec==='string'?{c:spec[0]==='!'?spec.slice(1):spec,io:spec[0]==='!'}:spec,n=o.c,info=cmdInfo(n),label=o.l||(info.ok?info.label:(RL[n]||info.label)),io=o.io&&!big;
@@ -3737,7 +3790,7 @@ $('#appb').addEventListener('click',ev=>{ev.stopPropagation();$('#appm').classLi
 document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('#appm,#appb'))$('#appm').classList.remove('open')});
 document.addEventListener('click',ev=>{const d=ev.target.closest('#rbody [data-dd],#qa [data-dd]');if(d){ev.stopPropagation();const list=d.closest('#qa')?DD[d.dataset.dd]:ddReg[+d.dataset.dd],r=d.getBoundingClientRect();
     ctxMenu(r.left,r.bottom+2,list.map(x=>x?{t:x[1]+(cmdInfo(x[0].split('|')[0]).ok?'':'  (pendiente)'),fn:()=>runMacro(x[0])}:null));return}
-  const b0=ev.target.closest('#qa [data-c],#rbody [data-c],#appm [data-c],#ftabs [data-c]');if(b0&&!ALIAS[b0.dataset.c]&&!PEND[b0.dataset.c]&&!['U','REHACER'].includes(b0.dataset.c)){document.body.classList.remove('rpop');msg('«'+cmdInfo(b0.dataset.c).label+'» todavía no está disponible en CAD Clima 2D.','e');return}
+  const b0=ev.target.closest('#qa [data-c],#rbody [data-c],#appm [data-c],#ftabs [data-c]');if(b0&&!cmdOf(b0.dataset.c)&&!PEND[b0.dataset.c]&&!['U','REHACER'].includes(b0.dataset.c)){document.body.classList.remove('rpop');msg('«'+cmdInfo(b0.dataset.c).label+'» todavía no está disponible en CAD Clima 2D.','e');return}
   const b=b0;if(!b)return;$('#appm').classList.remove('open');document.body.classList.remove('rpop');run(b.dataset.c);if(matchMedia('(pointer:fine)').matches)inp.focus()});
 function setRibMin(v){S.ribMin=v;document.body.classList.remove('rpop');saveS();applyUI();renderRibbon()}
 $('#rtabs').addEventListener('click',ev=>{if(ev.target.closest('#rMin')){setRibMin(!S.ribMin);return}const b=ev.target.closest('[data-tab]');if(!b)return;
@@ -3907,7 +3960,7 @@ function acmpHide(){$('#acmp').style.display='none';acmpList=[];acmpIdx=-1}
 function acmpRender(){const box=$('#acmp');box.innerHTML=acmpList.map((o,i)=>`<div data-n="${o.n}" class="${i===acmpIdx?'on':''}"><b>${esc(o.a)}</b><span>${esc(o.label)} · ${o.n}</span></div>`).join('');box.style.display=acmpList.length?'block':'none';acmpPick=acmpList.length?{n:acmpList[Math.max(0,acmpIdx)].n,nav:acmpPick&&acmpPick.nav}:null}
 function acmpUpdate(){
   const q=inp.value.trim().toUpperCase();if(req||!q){acmpHide();acmpPick=null;return}
-  const out=[];for(const [n,al,label] of CMDS){const names=al.split(' ').concat([n]),m=names.filter(a=>a.startsWith(q)).sort((a,b)=>a.length-b.length);if(m.length)out.push({n,a:m[0],label,ex:names.includes(q)})}
+  const by={};for(const a of Object.keys(ALIAS)){if(!a.startsWith(q))continue;const c=ALIAS[a],o=by[c.n];if(!o||a.length<o.a.length)by[c.n]={n:c.n,a,label:c.label,ex:(o&&o.ex)||a===q};else if(a===q)o.ex=true}const out=Object.values(by);
   out.sort((a,b)=>(b.ex-a.ex)||(a.a.length-b.a.length));acmpList=out.slice(0,8);acmpIdx=acmpList.length?0:-1;acmpPick=null;acmpRender();
 }
 $('#acmp').addEventListener('pointerdown',ev=>{const d=ev.target.closest('[data-n]');if(!d)return;ev.preventDefault();inp.value='';acmpHide();run(d.dataset.n)});
