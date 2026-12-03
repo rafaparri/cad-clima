@@ -302,6 +302,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'1.9.3',d:'2026-12-03',t:['Presentaciones: con la ventana activa (doble clic dentro), la rueda hace zoom del modelo dentro de la ventana, como en ZWCAD']},
   {v:'1.9.2',d:'2026-12-03',t:['Aviso de versión nueva: aparece un botón «Actualizar ahora» sin tener que cerrar la app (se conserva el dibujo)','Comando ACTUALIZAR para comprobarlo a mano']},
   {v:'1.9.1',d:'2026-12-03',t:['Copiar y pegar entre dibujos: el portapapeles se comparte entre ventanas de CAD Clima y se conserva al cerrar','Al pegar en otro dibujo se crean las capas con su color y tipo de línea','Ctrl+X, Ctrl+Mayús+C y Ctrl+Mayús+V funcionan también con el cursor en la línea de comandos']},
   {v:'1.9',d:'2026-12-03',t:['Alias de comandos como ZWCAD/AutoCAD en castellano: E = ENCUADRE, B = BORRA, C = CÍRCULO, RR = RECORTA, AL = ALARGA, EQ = EQDIST, GI = GIRA, D = DESPLAZA…','Editor de alias (EDITARALIAS): juego castellano o inglés, alias propios e importar/exportar el archivo PGP']},
@@ -3001,7 +3002,7 @@ async function cMview(){
   if(Math.abs(b[0]-a[0])<5||Math.abs(b[1]-a[1])<5){msg('Ventana demasiado pequeña','e');return}
   ensurePaperLayers();const v=add(makeVp([Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]));msg(`Ventana creada a escala ${scaleStr(v.den)}`);
 }
-function setAct(v){if(running)cancelReq();act=v;win=null;ents=model;sel.clear();syncView();msg(`Dentro de la ventana (escala ${scaleStr(v.den)}). Rueda: zoom de la hoja · botón central: encuadrar el modelo · doble clic fuera para salir.`,'c');after()}
+function setAct(v){if(running)cancelReq();act=v;win=null;ents=model;sel.clear();syncView();msg(`Dentro de la ventana (escala ${scaleStr(v.den)}). Rueda: zoom del modelo dentro de la ventana · botón central: encuadrar · doble clic fuera para salir.`,'c');after()}
 function deact(quiet){if(!act)return;if(running&&!quiet)cancelReq();act=null;if(space!=='model')ents=layouts[space].ents;sel.clear();syncView();if(!quiet)msg('Fuera de la ventana (espacio papel)');after()}
 async function cMs(){if(space==='model'){msg('Ya está en el Modelo','e');return}const vs=layouts[space].ents.filter(e=>e.t==='vp');if(!vs.length){msg('No hay ventanas en esta presentación','e');return}if(vs.length===1){setAct(vs[0]);return}deact(true);const r=await gpick('Designe el borde de la ventana');if(r&&r.e.t==='vp')setAct(r.e)}
 function cPs(){if(space==='model'){msg('Está en el Modelo','e');return}deact()}
@@ -4032,7 +4033,12 @@ cv.addEventListener('pointermove',ev=>{
 });
 let gripDrag=null;
 cv.addEventListener('pointerup',ev=>{if(ev.button===2&&rcDown){const d=rcDown;rcDown=null;rightClick(d.x,d.y,performance.now()-d.t);return}if(gripDrag&&ev.button===0){const g=gripDrag;gripDrag=null;if(g.moved&&req&&req.kind==='pt'&&gripMode){upd(ev);givePoint(curPoint());return}}if(pan){if(pan.act)save();pan=null;return}if(win&&win.drag){upd(ev);finishWin(...mouseS)}if(matchMedia('(pointer:fine)').matches&&!dlg.open)inp.focus()});
-cv.addEventListener('wheel',ev=>{ev.preventDefault();const r=cv.getBoundingClientRect(),sx=ev.clientX-r.left,sy=ev.clientY-r.top,v=baseView(),w=[v.cx+(sx-W/2)/v.s,v.cy-(sy-H/2)/v.s],k=Math.pow(1.0015,-ev.deltaY*(ev.deltaMode===1?30:1));v.s=Math.max(1e-6,Math.min(1e4,v.s*k));v.cx=w[0]-(sx-W/2)/v.s;v.cy=w[1]+(sy-H/2)/v.s;syncView();mouseW=toW(sx,sy);draw()},{passive:false});
+cv.addEventListener('wheel',ev=>{ev.preventDefault();const r=cv.getBoundingClientRect(),sx=ev.clientX-r.left,sy=ev.clientY-r.top,v=baseView(),k0=Math.pow(1.0015,-ev.deltaY*(ev.deltaMode===1?30:1));
+  if(space!=='model'&&act){const pv={...v,W,H},V=vpView(act,pv),rr=vpRect(act),pcx=(rr[0]+rr[2])/2,pcy=(rr[1]+rr[3])/2,w0=[V.cx+(sx-W/2)/V.s,V.cy-(sy-H/2)/V.s];
+    act.den=Math.max(1e-4,Math.min(1e6,act.den/k0));const s2=pv.s/act.den,cx2=w0[0]-(sx-W/2)/s2,cy2=w0[1]+(sy-H/2)/s2;act.cx=cx2+(pcx-pv.cx)*act.den;act.cy=cy2+(pcy-pv.cy)*act.den;
+    syncView();mouseW=toW(sx,sy);draw();clearTimeout(vpWheelT);vpWheelT=setTimeout(()=>{save();after()},400);return}
+  const w=[v.cx+(sx-W/2)/v.s,v.cy-(sy-H/2)/v.s],k=Math.pow(1.0015,-ev.deltaY*(ev.deltaMode===1?30:1));v.s=Math.max(1e-6,Math.min(1e4,v.s*k));v.cx=w[0]-(sx-W/2)/v.s;v.cy=w[1]+(sy-H/2)/v.s;syncView();mouseW=toW(sx,sy);draw()},{passive:false});
+let vpWheelT=0;
 cv.addEventListener('auxclick',ev=>{if(ev.button===1)ev.preventDefault()});
 let lastMid=0;cv.addEventListener('mousedown',ev=>{if(ev.button===1){const t=Date.now();if(t-lastMid<350)zoomExt();lastMid=t}});
 const TXTT={text:1,dim:1,mtext:1,ldr:1,rdim:1,adim:1};
