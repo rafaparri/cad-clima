@@ -304,7 +304,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
-  {v:'2.5.2',d:'2026-12-05',t:['Si se abre CAD Clima dentro de Claude (donde no se pueden descargar archivos), al guardar avisa y ofrece el enlace a la app']},
+  {v:'2.5.2',d:'2026-12-05',t:['Dentro de Claude, Guardar (Ctrl+S) descarga el dibujo como .cadclima.json (Claude no deja bajar .cadclima); Abrir acepta ese archivo']},
   {v:'2.5.1',d:'2026-12-05',t:['Editor de bloques: el botón «Guardar y cerrar» guarda directamente, sin preguntar']},
   {v:'2.5',d:'2026-12-05',t:['Editar bloques: EDITARBLOQUE (BE) o doble clic sobre un bloque; se edita en su sitio con el resto atenuado y al cerrar (CERRARBLOQUE / Guardar y cerrar) se actualizan todas sus inserciones; GUARDARBLOQUE y Descartar','Cambiar punto base de un bloque (CHANGEBASEPOINT) sin mover las inserciones']},
   {v:'2.4.1',d:'2026-12-05',t:['CHAFLÁN como AutoCAD: opciones Ángulo (longitud + ángulo desde la primera línea) y mÉtodo (Distancia/Ángulo); valores recordados']},
@@ -2823,9 +2823,7 @@ function zip1(name,data){
   const cl=o-cd;v.setUint32(o,0x06054b50,true);v.setUint16(o+4,0,true);v.setUint16(o+6,0,true);v.setUint16(o+8,1,true);v.setUint16(o+10,1,true);v.setUint32(o+12,cl,true);v.setUint32(o+16,cd,true);v.setUint16(o+20,0,true);
   return buf;
 }
-const IN_ARTIFACT=/claudeusercontent|claude\.ai|claude\.site/.test(location.hostname)||(()=>{try{return window.top!==window.self&&!/github\.io|localhost|^file/.test(location.href)}catch(e){return true}})();
-function artifactWarn(){dialog('Guardar no funciona en esta vista',`<p style="font-size:1.1rem;line-height:1.5">Está usando CAD Clima <b>dentro de Claude</b>. Aquí el navegador no deja descargar archivos, así que <b>Guardar, DXF y PDF no funcionan</b>.</p><p style="font-size:1.1rem;line-height:1.5">Use la app instalada o ábrala aquí:<br><a href="https://rafaparri.github.io/cad-clima/" target="_blank" rel="noopener" style="font-size:1.2rem">rafaparri.github.io/cad-clima</a></p><p class="tip">El dibujo de esta vista no pasa solo a la app: copie los objetos (Ctrl+C) aquí no sirve tampoco entre ventanas distintas.</p>`,[['Cerrar',null,true]])}
-async function saveOut(filename,data){if(IN_ARTIFACT){artifactWarn();return}
+async function saveOut(filename,data){
   if(window.claude&&typeof window.claude.use==='function'){
     try{const d=await window.claude.use('downloads');if(!d){msg('Esta vista no permite descargar archivos. Abra la página en el navegador del ordenador.','e');return false}
       await d.save({filename,data});msg('Guardado: '+filename,'c');return true}
@@ -2849,7 +2847,7 @@ function cPng(){
 /* ---------- formato propio .cadclima (guarda todo: conductos, caudales, presentaciones, cajetín) ---------- */
 async function cSaveNative(){
   const data=JSON.stringify({app:'CAD Clima 2D',ver:APPV.v,fecha:new Date().toISOString(),doc:JSON.parse(snapState()),img:IMGS});
-  await saveOut(docName+'.cadclima',new Blob([data],{type:'application/json'}));
+  await saveOut(docName+(sandboxed()?'.cadclima.json':'.cadclima'),new Blob([data],{type:'application/json'}));
 }
 function cSaveAs(){dialog('Guardar como',`<p style="margin:0 0 .6rem">¿En qué formato?</p>
   <p class="tip" style="margin:0">CAD Clima conserva todo para seguir editándolo aquí (conductos conectados, caudales, presentaciones y cajetín). DXF es para abrirlo en ZWCAD o AutoCAD, y desde ahí guardarlo como DWG.</p>`,
@@ -2896,7 +2894,7 @@ function cCajetin(){
        const all=$('#cjAll').checked;for(const LL of all?layouts:[L])for(const e of LL.ents)if(e.tbk&&v[e.tbk]!=null&&!(LL!==L&&/^(NPLANO|N_PLANO|NUM_PLANO|PLANO_N|NO_PLANO)$/.test(e.tbk))){e.s=v[e.tbk];delete e._bb}
        after();msg('Cajetín actualizado')},true]]);
 }
-function cOpen(){const f=$('#file');f.accept='.cadclima,.dxf,.dwg,.DXF,.DWG';f.value='';f.click()}
+function cOpen(){const f=$('#file');f.accept='.cadclima,.json,.dxf,.dwg,.DXF,.DWG';f.value='';f.click()}
 function cImportPdf(){const f=$('#file');f.accept='.pdf,.PDF';f.value='';f.click()}
 const LIBDWG='https://cdn.jsdelivr.net/npm/@mlightcad/libredwg-web@0.9.3/wasm/libredwg-web.js',LIBDWGW='https://cdn.jsdelivr.net/npm/@mlightcad/libredwg-web@0.9.3/wasm/libredwg-web.wasm';
 let dwgMod=null;
@@ -2915,7 +2913,7 @@ $('#file').addEventListener('change',ev=>{const f=ev.target.files[0];if(f)openFi
 async function openFileObj(f){
   if(cjPick){const cb=cjPick;cjPick=null;return cb(f)}
   try{let buf=await f.arrayBuffer();
-    if(/\.cadclima$/i.test(f.name)){const o=JSON.parse(new TextDecoder('utf-8').decode(buf));if(!o||!o.doc)throw new Error('no es un archivo de CAD Clima');pushUndo();space='model';restore(JSON.stringify(o.doc));if(o.img)IMGS=o.img;docName=f.name.replace(/\.cadclima$/i,'');docExt='.cadclima';setTitle();renderSpaces();zoomExt();after();msg(`Abierto «${f.name}» (CAD Clima ${o.ver||''}): ${model.length} objetos, ${layouts.length} presentación(es).`,'c');return}
+    if(/\.cadclima(\.json)?$/i.test(f.name)||/\.json$/i.test(f.name)){const o=JSON.parse(new TextDecoder('utf-8').decode(buf));if(!o||!o.doc)throw new Error('no es un archivo de CAD Clima');pushUndo();space='model';restore(JSON.stringify(o.doc));if(o.img)IMGS=o.img;docName=f.name.replace(/\.cadclima$/i,'');docExt='.cadclima';setTitle();renderSpaces();zoomExt();after();msg(`Abierto «${f.name}» (CAD Clima ${o.ver||''}): ${model.length} objetos, ${layouts.length} presentación(es).`,'c');return}
     if(/\.pdf$/i.test(f.name)){await importPdf(f,buf);return}
     if(/\.dwg$/i.test(f.name)){msg('Leyendo DWG «'+f.name+'»…');buf=await dwgToDxf(buf)}
     const head=new TextDecoder('latin1').decode(buf.slice(0,200000));const m=head.match(/\$ACADVER\s*\r?\n\s*1\s*\r?\n\s*AC(\d+)/);
@@ -2959,7 +2957,7 @@ async function checkUpdate(manual){
     $('#updNo').onclick=()=>{b.style.display='none'};
   }catch(e){if(manual)msg('No se pudo comprobar (¿sin conexión?)','e')}
 }
-setTimeout(()=>checkUpdate(),8000);if(IN_ARTIFACT)setTimeout(()=>msg('Esta es la vista dentro de Claude: aquí no se pueden guardar archivos. Use la app: rafaparri.github.io/cad-clima','e'),1500);setInterval(()=>checkUpdate(),5*60*1000);
+setTimeout(()=>checkUpdate(),8000);setInterval(()=>checkUpdate(),5*60*1000);
 addEventListener('focus',()=>{if(!updShown)checkUpdate()});
 if(/^https?:$/.test(location.protocol)&&'serviceWorker' in navigator&&!/claudeusercontent|claude\.ai/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{});
 function parseDXF(txt,OPT){OPT=OPT||{};const blkOut={};
@@ -4221,7 +4219,7 @@ async function cWblock(){
   if(r.o==='B'){list=BLK[r.n].ents;fn=r.n}
   else if(r.o==='T'){list=model;fn=docName}
   else{let l=pre.length?pre:await gsel('Designe objetos');if(!l)return;const b=await gp('Punto base',{});list=l.map(e=>applyM(clone(e),Tm(-b[0],-b[1])));fn='bloque'}
-  await saveOut(fn+'.dxf',toDXF(list));
+  const tx=toDXF(list);if(sandboxed())await saveOut(fn+'.zip',zip1(fn+'.dxf',new TextEncoder().encode(tx)));else await saveOut(fn+'.dxf',tx);
 }
 /* ---------- editor de bloques (edición en sitio, como EDITARREF / EDITARBLOQUE) ---------- */
 const insInv=e=>mul(Sm(1/(e.sx||1),1/(e.sy||1)),mul(Rm(-(e.rot||0)),Tm(-e.x,-e.y)));
@@ -4463,7 +4461,7 @@ function cAliasEdit(){
     <div class="row" style="margin-top:.8rem"><input id="alQ" class="inp" placeholder="Probar o buscar: escriba un alias o un comando"></div>
     <div id="alR" class="tip" style="margin-top:.3rem;min-height:1.4em"></div>`,
     [['Importar PGP…',()=>{cjPick=async f=>{const r=parsePgp(await f.text());const k=Object.keys(r.out).length;if(!k){msg('No se encontraron alias en '+f.name,'e');return}ALCFG.user={...ALCFG.user,...r.out};saveAlias();msg(`Importados ${k} alias de ${f.name}`+(r.bad.length?` · ${r.bad.length} de comandos que CAD Clima no tiene (se ignoran)`:''),'c');cAliasEdit()};const f=$('#file');f.accept='.pgp,.PGP,.txt';f.value='';f.click()}],
-     ['Exportar PGP',()=>{const L=[';  Alias de CAD Clima 2D — formato PGP de ZWCAD/AutoCAD',';  Juego: '+ALIAS_PROF[ALCFG.prof],''];for(const a of Object.keys(ALIAS).sort()){const c=ALIAS[a];if(a!==c.n&&a.length<=8&&!/^[A-Z]{9,}$/.test(a))L.push(a.padEnd(8)+', *'+c.n)}saveOut('cadclima.pgp',L.join('\r\n'))}],
+     ['Exportar PGP',()=>{const L=[';  Alias de CAD Clima 2D — formato PGP de ZWCAD/AutoCAD',';  Juego: '+ALIAS_PROF[ALCFG.prof],''];for(const a of Object.keys(ALIAS).sort()){const c=ALIAS[a];if(a!==c.n&&a.length<=8&&!/^[A-Z]{9,}$/.test(a))L.push(a.padEnd(8)+', *'+c.n)}saveOut(sandboxed()?'cadclima-pgp.txt':'cadclima.pgp',L.join('\r\n'))}],
      ['Restablecer',()=>{ALCFG={prof:'es',user:{}};saveAlias();msg('Alias restablecidos (castellano)','c')}],['Cancelar'],
      ['Aceptar',()=>{const u={};let bad=[];for(const tr of document.querySelectorAll('#alU tr')){const a=tr.querySelector('[data-a]').value.trim().toUpperCase(),t=tr.querySelector('[data-t]').value.trim().toUpperCase().replace(/^[_.\-+']+/,'');if(!a||!t)continue;if(CMDN[t]||ALIAS[t]||PEND[t])u[a]=(CMDN[t]||ALIAS[t]||{n:t}).n||t;else bad.push(a)}
        ALCFG.prof=$('#alP').value;ALCFG.user=u;saveAlias();msg('Alias guardados'+(bad.length?' · no reconocidos: '+bad.join(', '):''),bad.length?'e':'c')},true]],true);
