@@ -302,6 +302,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'2.4',d:'2026-12-05',t:['Propiedades ampliadas: todas las de estilo en cotas (líneas, flechas, texto, ajuste, unidades, tolerancias) y directrices, justificación de texto múltiple, transparencia e hipervínculo por objeto, Z/normal/altura de objeto, datos del bloque, sombreado e imagen','El radio de empalme y las distancias de chaflán se recuerdan (también al cerrar la app) y se ofrecen por defecto']},
   {v:'2.3',d:'2026-12-05',t:['Paleta de Propiedades como AutoCAD: General y todas las propiedades del objeto (geometría, radio, longitud, ángulo, vértices, texto, altura, estilo, escala y rotación de bloques, atributos, patrón de sombreado, imagen…), editables y con *VARIAS* en selecciones múltiples; desplegable para filtrar por tipo','Polilíneas con grosor: ancho global, inicial y final por tramo (paleta y EDITPOL › Grosor); se dibujan, imprimen y se guardan/leen en DXF']},
   {v:'2.2.2',d:'2026-12-05',t:['Referencias a objetos más estables: en polilíneas solo se ofrecen el final y el punto medio del tramo bajo la mira (antes saltaba a vértices lejanos)','Referencias dentro de bloques: final, medio, centro, cuadrante, intersección y cercano sobre la geometría del bloque, y punto de inserción','La línea auxiliar (XLINEA) ya no atrae el cursor a su punto base']},
   {v:'2.2.1',d:'2026-12-05',t:['RECORTA y ALARGA usan los bloques (y conductos, terminales, tablas y elipses) como aristas de corte y límites, como si fueran entidades sueltas']},
@@ -958,7 +959,7 @@ function renderEnts(c,vw,list,light,o){
     let dash=null;
     if(hs)dash=[7,4];
     else if(!NOLT[e.t]){const p=ltPat(e);if(p){const k=(e.lts||1)*(o.mode==='model'?LTS*vw.s:o.pxmm),d=p.map(v=>Math.abs(v)*k);if(d.reduce((a,b)=>a+b,0)>=4)dash=d.map(v=>Math.max(v,.01))}}
-    if(dash)c.setLineDash(dash);drawEnt(c,vw,e);if(dash)c.setLineDash([]);
+    if(dash)c.setLineDash(dash);const ga=c.globalAlpha;if(e.tp)c.globalAlpha=ga*(1-e.tp/100);drawEnt(c,vw,e);c.globalAlpha=ga;if(dash)c.setLineDash([]);
   }
 }
 function renderModel(c,vw,light,ui){c.fillStyle=ui?S.bgModel:(light?'#ffffff':'#1a1e24');c.fillRect(0,0,vw.W,vw.H);if(ui&&S.grid)drawGrid(c,vw,light);renderEnts(c,vw,model,light,{mode:'model',sel:ui})}
@@ -2616,9 +2617,9 @@ async function cornerCmd(mode){
     const a=await pickSeg(`Designe primer objeto o [desHacer/Polilínea/${opt}/reCortar/Múltiple]`,kw);if(a===null)return;
     if(a==='H'){undo();continue}
     if(a==='M'){multi=true;msg('Modo múltiple: Intro para terminar');continue}
-    if(a==='R'){const v=await gnum('Radio de empalme',DEF.fr||0);if(v>=0)DEF.fr=v;info();continue}
-    if(a==='D'){const v1=await gnum('Primera distancia de chaflán',DEF.c1||0);const v2=await gnum('Segunda distancia de chaflán',v1);DEF.c1=v1;DEF.c2=v2;info();continue}
-    if(a==='C'){const k=await gkw('Modo Recortar [Recortar/No recortar] <'+(DEF.ftrim===false?'No recortar':'Recortar')+'>',['R','N'],DEF.ftrim===false?'N':'R');DEF.ftrim=k!=='N';info();continue}
+    if(a==='R'){const v=await gnum('Precise radio de empalme',DEF.fr||0);if(v>=0){DEF.fr=v;saveFil()}info();continue}
+    if(a==='D'){const v1=await gnum('Precise primera distancia de chaflán',DEF.c1||0);if(!(v1>=0))continue;const v2=await gnum('Precise segunda distancia de chaflán',DEF.c2!=null&&DEF.c2!==DEF.c1?DEF.c2:v1);if(!(v2>=0))continue;DEF.c1=v1;DEF.c2=v2;saveFil();info();continue}
+    if(a==='C'){const k=await gkw('Modo Recortar [Recortar/No recortar] <'+(DEF.ftrim===false?'No recortar':'Recortar')+'>',['R','N'],DEF.ftrim===false?'N':'R');DEF.ftrim=k!=='N';saveFil();info();continue}
     if(a==='P'){let e=null;while(!e){const r=await gpick('Designe polilínea 2D (también rectángulos y polígonos)');if(!r)return;if(r.e.t==='pline')e=r.e;else msg('Eso no es una polilínea','e')}
       if(isF&&!(DEF.fr>0)){msg('Con radio 0 no hay nada que empalmar: elija antes la opción Radio','e');continue}
       mod();const r=plCorners(e,isF?'F':'C',DEF.fr||0,DEF.c1||0,DEF.c2||0);msg(`${r.done} vértice(s) ${isF?'empalmado(s)':'achaflanado(s)'}`+(r.skip?` · ${r.skip} demasiado corto(s) para ${isF?'el radio':'las distancias'}`:''),r.done?'':'e');if(!multi)return;continue}
@@ -2651,6 +2652,8 @@ async function cornerCmd(mode){
     if(!multi)return;
   }
 }
+try{const o=JSON.parse(localStorage.getItem('cadclima.fillet')||'null');if(o){for(const k of ['fr','c1','c2','ftrim'])if(o[k]!=null)DEF[k]=o[k]}}catch(e){}
+const saveFil=()=>{try{localStorage.setItem('cadclima.fillet',JSON.stringify({fr:DEF.fr,c1:DEF.c1,c2:DEF.c2,ftrim:DEF.ftrim}))}catch(e){}};
 const cFillet=()=>cornerCmd('F'),cChamfer=()=>cornerCmd('C');
 
 async function cBreak(){
@@ -3137,7 +3140,8 @@ function pdfBytes(sh,opt){
   const FN=[],fid=ts=>{const fam=/times|georgia|cambria/i.test(ts.font)?'T':/courier|consolas|txt\.shx/i.test(ts.font)?'C':'H',b=!!ts.bold,i=!!ts.ital;const nm=fam==='T'?'Times-'+(b&&i?'BoldItalic':b?'Bold':i?'Italic':'Roman'):(fam==='C'?'Courier':'Helvetica')+(b||i?'-'+(b?'Bold':'')+(i?'Oblique':''):'');let k=FN.indexOf(nm);if(k<0){FN.push(nm);k=FN.length-1}return 'F'+(k+1)};
   const pc=(v,e)=>{if(opt.mono)return '0 0 0';mctx.fillStyle='#000';mctx.fillStyle=pcol(v,e,true);const h=mctx.fillStyle;if(h[0]!=='#')return '0 0 0';const n=parseInt(h.slice(1),16);return [(n>>16)&255,(n>>8)&255,n&255].map(v=>f(v/255)).join(' ')};
   const txt=(t,T,sc,e)=>{const str=txtOf(t),h=t.h*sc;if(!(h>0.05)||!str.trim())return;const ts=tsOf(t.st),w=textW(str,t.h,t.st)*sc,r=t.rot||0,c=Math.cos(r),sn=Math.sin(r);let ox=0,oy=0;if(t.al==='c'||t.al==='m')ox=-w/2;else if(t.al==='r')ox=-w;if(t.al==='m')oy=-h/2;const p=T(t.x,t.y),bx=p[0]+ox*c-oy*sn,by=p[1]+ox*sn+oy*c;const sx=(ts.wf||1)*(ts.bk?-1:1),sy=ts.ud?-1:1,tk=Math.tan((ts.obl||0)*D2R);const col=e&&t.c!=null?pc(t.c,e)+' rg ':'';C.push(`${col?'q '+col:''}BT /${fid(ts)} ${f(h*EM*K)} Tf ${f(c*sx)} ${f(sn*sx)} ${f(c*sx*tk-sn*sy)} ${f(sn*sx*tk+c*sy)} ${f(bx*K)} ${f(by*K)} Tm (${pdfStr(str)}) Tj ET${col?' Q':''}`)};
-  const ent=(e,T,sc)=>{
+  const ent=(e,T,sc)=>{if(e.tp&&vis(e)&&plots(e)){const g=100-e.tp;GS.add(g);C.push(`q /GS${g} gs`);ent0(e,T,sc);C.push('Q');return}ent0(e,T,sc)};
+  const ent0=(e,T,sc)=>{
     if(!vis(e)||!plots(e))return;if(e.t==='vp'&&e.nob)return;style(e);
     switch(e.t){
       case 'line':path([T(e.x1,e.y1),T(e.x2,e.y2)]);break;
@@ -4576,13 +4580,36 @@ dlg.addEventListener('close',()=>{if(matchMedia('(pointer:fine)').matches)setTim
 const TNAME={line:'Línea',pline:'Polilínea',circle:'Círculo',arc:'Arco',text:'Texto',mtext:'Texto múltiple',dim:'Cota alineada',rdim:'Cota radial',adim:'Cota angular',ldr:'Directriz múltiple',ins:'Referencia a bloque',hatch:'Sombreado',img:'Imagen',point:'Punto',xline:'Línea auxiliar',table:'Tabla',duct:'Conducto',term:'Difusor / rejilla',vp:'Ventana'};
 const fmP=v=>v==null||!isFinite(v)?'':String(+(+v).toFixed(4)).replace('.',',');
 const deg=a=>nrm(a)/D2R;
-let palV=0,palFilter='*';
+let palV=0,palFilter='*';const palC=new Set(['Líneas','Símbolos y flechas','Ajustar','Unidades principales','Unidades alternativas','Tolerancias','Formato de directriz','Estructura de directriz','Visualización 3D']);
 function plW(e,i){const n=segs(e).length;if(e.wd&&e.wd.length===n)return e.wd[i]||[0,0];const g=e.gw||0;return [g,g]}
 function plSetW(e,i,w0,w1){const n=segs(e).length;if(!e.wd||e.wd.length!==n)e.wd=Array.from({length:n},()=>[e.gw||0,e.gw||0]);e.wd[i]=[w0,w1];if(e.wd.every(w=>w[0]===e.wd[0][0]&&w[1]===e.wd[0][0])){e.gw=e.wd[0][0];delete e.wd}}
 function plHasW(e){return (e.gw||0)>0||(e.wd&&e.wd.some(w=>w[0]>0||w[1]>0))}
 function plWidthPolys(e){const S=segs(e),o=[];S.forEach((s,i)=>{const [w0,w1]=plW(e,i);if(!(w0>0||w1>0))return;const dx=s[2]-s[0],dy=s[3]-s[1],L=Math.hypot(dx,dy)||1,nx=-dy/L,ny=dx/L;
   o.push([[s[0]+nx*w0/2,s[1]+ny*w0/2],[s[2]+nx*w1/2,s[3]+ny*w1/2],[s[2]-nx*w1/2,s[3]-ny*w1/2],[s[0]-nx*w0/2,s[1]-ny*w0/2]]);
   const nxt=S[i+1]||(e.closed?S[0]:null);if(nxt&&w1>0){const nw=plW(e,i+1<S.length?i+1:0)[0];if(Math.abs(nw-w1)<1e-9){const c=[s[2],s[3]],r=w1/2,cp=[];for(let k=0;k<16;k++){const a=k/16*TAU;cp.push([c[0]+r*Math.cos(a),c[1]+r*Math.sin(a)])}o.push(cp)}}});return o}
+/* propiedades de estilo (cotas y directrices) a partir de las pestañas del cuadro de estilo */
+function styleRows(tabs,getV,key){
+  const secs=[];
+  for(const [tt,fields] of tabs){const rows=[];
+    const addRow=(k,l,t,op)=>{if(!k)return;const lbl=l||k;let kind='num',opts=null,dec=v=>v,enc=v=>v;
+      switch(t){case 'num':break;case 'txt':kind='txt';break;case 'chk':kind='sel';opts=[['S','Sí'],['N','No']];dec=v=>v?'S':'N';enc=v=>v==='S';break;
+        case 'sel':case 'radio':kind='sel';opts=op.map(([a,b])=>[String(a),b||String(a)]);dec=v=>v==null?'':String(v);enc=v=>{const o=op.find(x=>String(x[0])===v);return o?o[0]:v};break;
+        case 'col':kind='sel';opts=COLSEL();dec=v=>v==null?'':String(v);enc=v=>v===''?null:+v;break;
+        case 'colonly':kind='sel';opts=COLS.map(c=>[String(c[0]),c[1]]);dec=v=>v==null?'':String(v);enc=v=>+v;break;
+        case 'lt':kind='sel';opts=[['','PorBloque'],['BYLAYER','PorCapa'],...Object.keys(LTD).map(n=>[n,n])];dec=v=>v==null?'':String(v);enc=v=>v===''?null:v;break;
+        case 'lw':kind='sel';opts=[['','PorBloque'],['-1','PorCapa'],...LWS.map(w=>[String(w),w.toFixed(2).replace('.',',')+' mm'])];dec=v=>v==null?'':String(v);enc=v=>v===''?null:+v;break;
+        case 'arrow':kind='sel';opts=ARROWS.map(([a,b])=>[a,b]);break;
+        case 'tsty':kind='sel';opts=Object.keys(TSTY).map(n=>[n,n]);break;
+        case 'prec':case 'aprec':kind='sel';opts=null;dec=v=>String(v);enc=v=>+v;break;
+        case 'int':kind='sel';opts=op.map(n=>[String(n),String(n)]);dec=v=>String(v);enc=v=>+v;break;
+        case 'angsel':kind='sel';opts=ANG_OPT.map(([a,b])=>[String(a),b]);dec=v=>String(v);enc=v=>+v;break;
+        default:return}
+      rows.push({label:lbl,kind,opts,k,t,get:e=>dec(getV(e)[k]),set:(e,v)=>{e[key]={...(e[key]||{}),[k]:enc(v)}},optsFn:(t==='prec'||t==='aprec')?e=>precOpts(getV(e),k).map(([a,b])=>[String(a),b]):null})};
+    let lastH='';
+    for(const f of fields){const [k,l,t,op]=f;if(t==='h'){lastH=l;continue}if(t==='pair'){for(const [kk,ll] of op)addRow(kk,(lastH?lastH+': ':'')+ll,'chk');continue}addRow(k,l||lastH,t,op)}
+    if(rows.length)secs.push({t:tt,rows})}
+  return secs;
+}
 function propDefs(t,s){
   const e=s[0],one=s.length===1,N='num',R='ro',T='txt',SEL='sel';
   const G=[],P=(label,get,set,kind,opts)=>G.push({label,get,set,kind:set?kind||N:R,opts});
@@ -4592,55 +4619,63 @@ function propDefs(t,s){
     case 'line':out.push(sec('Geometría',()=>{P('Inicio X',e=>e.x1,(e,v)=>e.x1=v);P('Inicio Y',e=>e.y1,(e,v)=>e.y1=v);P('Fin X',e=>e.x2,(e,v)=>e.x2=v);P('Fin Y',e=>e.y2,(e,v)=>e.y2=v);
       P('Delta X',e=>e.x2-e.x1);P('Delta Y',e=>e.y2-e.y1);
       P('Longitud',e=>Math.hypot(e.x2-e.x1,e.y2-e.y1),(e,v)=>{const a=Math.atan2(e.y2-e.y1,e.x2-e.x1);e.x2=e.x1+v*Math.cos(a);e.y2=e.y1+v*Math.sin(a)});
-      P('Ángulo',e=>deg(Math.atan2(e.y2-e.y1,e.x2-e.x1)),(e,v)=>{const L=Math.hypot(e.x2-e.x1,e.y2-e.y1);e.x2=e.x1+L*Math.cos(v*D2R);e.y2=e.y1+L*Math.sin(v*D2R)})}));break;
+      P('Ángulo',e=>deg(Math.atan2(e.y2-e.y1,e.x2-e.x1)),(e,v)=>{const L=Math.hypot(e.x2-e.x1,e.y2-e.y1);e.x2=e.x1+L*Math.cos(v*D2R);e.y2=e.y1+L*Math.sin(v*D2R)});P('Inicio Z',()=>0);P('Fin Z',()=>0);P('Delta Z',()=>0)}));
+      out.push(sec('Visualización 3D',()=>{P('Altura de objeto',()=>0);P('Material',()=>'PorCapa')}));break;
     case 'circle':out.push(sec('Geometría',()=>{P('Centro X',e=>e.cx,(e,v)=>e.cx=v);P('Centro Y',e=>e.cy,(e,v)=>e.cy=v);P('Radio',e=>e.r,(e,v)=>{if(v>0)e.r=v});P('Diámetro',e=>2*e.r,(e,v)=>{if(v>0)e.r=v/2});
-      P('Circunferencia',e=>TAU*e.r,(e,v)=>{if(v>0)e.r=v/TAU});P('Área',e=>Math.PI*e.r*e.r,(e,v)=>{if(v>0)e.r=Math.sqrt(v/Math.PI)})}));break;
+      P('Circunferencia',e=>TAU*e.r,(e,v)=>{if(v>0)e.r=v/TAU});P('Área',e=>Math.PI*e.r*e.r,(e,v)=>{if(v>0)e.r=Math.sqrt(v/Math.PI)});P('Centro Z',()=>0);P('Normal X',()=>0);P('Normal Y',()=>0);P('Normal Z',()=>1)}));
+      out.push(sec('Visualización 3D',()=>{P('Altura de objeto',()=>0);P('Material',()=>'PorCapa')}));break;
     case 'arc':out.push(sec('Geometría',()=>{P('Centro X',e=>e.cx,(e,v)=>e.cx=v);P('Centro Y',e=>e.cy,(e,v)=>e.cy=v);P('Radio',e=>e.r,(e,v)=>{if(v>0)e.r=v});
-      P('Ángulo inicial',e=>deg(e.a1),(e,v)=>e.a1=v*D2R);P('Ángulo final',e=>deg(e.a2),(e,v)=>e.a2=v*D2R);P('Ángulo total',e=>span(e.a1,e.a2)/D2R);P('Longitud de arco',e=>span(e.a1,e.a2)*e.r);P('Área',e=>{const t=span(e.a1,e.a2);return e.r*e.r*(t-Math.sin(t))/2})}));break;
+      P('Ángulo inicial',e=>deg(e.a1),(e,v)=>e.a1=v*D2R);P('Ángulo final',e=>deg(e.a2),(e,v)=>e.a2=v*D2R);P('Ángulo total',e=>span(e.a1,e.a2)/D2R);P('Longitud de arco',e=>span(e.a1,e.a2)*e.r);P('Área',e=>{const t=span(e.a1,e.a2);return e.r*e.r*(t-Math.sin(t))/2});P('Centro Z',()=>0);P('Normal Z',()=>1)}));
+      out.push(sec('Visualización 3D',()=>{P('Altura de objeto',()=>0);P('Material',()=>'PorCapa')}));break;
     case 'pline':{const n=one?e.pts.length:0,vi=one?Math.min(palV,n-1):0,si=one?Math.min(vi,segs(e).length-1):0;
       out.push(sec('Geometría',()=>{
         if(one){P('Vértice',()=>vi+1,(e,v)=>{palV=Math.max(0,Math.min(n-1,Math.round(v)-1))},'vtx',{n});P('Vértice X',e=>e.pts[vi][0],(e,v)=>e.pts[vi][0]=v);P('Vértice Y',e=>e.pts[vi][1],(e,v)=>e.pts[vi][1]=v);
           if(segs(e).length){P('Ancho inicial',e=>plW(e,si)[0],(e,v)=>{if(v>=0)plSetW(e,si,v,plW(e,si)[1])});P('Ancho final',e=>plW(e,si)[1],(e,v)=>{if(v>=0)plSetW(e,si,plW(e,si)[0],v)})}}
         P('Ancho global',e=>e.wd?null:(e.gw||0),(e,v)=>{if(v>=0){e.gw=v;delete e.wd}});
         P('Longitud',e=>entLen(e));P('Área',e=>e.closed?polyArea(e.pts):null)}));
-      out.push(sec('Varios',()=>{P('Cerrada',e=>e.closed?'S':'N',(e,v)=>{e.closed=v==='S'},SEL,[['S','Sí'],['N','No']])}));break}
+      out.push(sec('Varios',()=>{P('Cerrada',e=>e.closed?'S':'N',(e,v)=>{e.closed=v==='S'},SEL,[['S','Sí'],['N','No']]);P('Generación tipo de línea',e=>e.ltgen?'S':'N',(e,v)=>{if(v==='S')e.ltgen=1;else delete e.ltgen},SEL,[['S','Activada'],['N','Desactivada']]);P('Elevación',()=>0);P('Altura de objeto',()=>0);P('Vértices',e=>e.pts.length)}));break}
     case 'text':out.push(sec('Texto',()=>{P('Contenido',e=>e.s,(e,v)=>e.s=v,T);P('Estilo',e=>e.st||'Standard',(e,v)=>e.st=v,SEL,Object.keys(TSTY).map(k=>[k,k]));
       P('Justificación',e=>e.al||'l',(e,v)=>{const q=textBox(e),a=v==='l'?q[0]:v==='r'?q[1]:v==='c'?[(q[0][0]+q[1][0])/2,(q[0][1]+q[1][1])/2]:[(q[0][0]+q[2][0])/2,(q[0][1]+q[2][1])/2];e.al=v;e.x=a[0];e.y=a[1]},SEL,[['l','Izquierda'],['c','Centro'],['m','Medio'],['r','Derecha']]);
-      P('Altura',e=>e.h,(e,v)=>{if(v>0)e.h=v});P('Rotación',e=>deg(e.rot||0),(e,v)=>e.rot=v*D2R)}));
-      out.push(sec('Geometría',()=>{P('Posición X',e=>e.x,(e,v)=>e.x=v);P('Posición Y',e=>e.y,(e,v)=>e.y=v)}));
+      P('Altura',e=>e.h,(e,v)=>{if(v>0)e.h=v});P('Rotación',e=>deg(e.rot||0),(e,v)=>e.rot=v*D2R);P('Anotativo',()=>'No');P('Factor de anchura',e=>tsOf(e.st).wf||1);P('Ángulo oblicuo',e=>tsOf(e.st).obl||0);P('Longitud del texto',e=>textW(e.s,e.h,e.st))}));
+      out.push(sec('Geometría',()=>{P('Posición X',e=>e.x,(e,v)=>e.x=v);P('Posición Y',e=>e.y,(e,v)=>e.y=v);P('Posición Z',()=>0)}));
+      out.push(sec('Varios',()=>{P('Cabeza abajo',e=>tsOf(e.st).ud?'Sí':'No');P('Hacia atrás',e=>tsOf(e.st).bk?'Sí':'No')}));
       if(s.every(x=>x.atd))out.push(sec('Atributo',()=>{P('Etiqueta',e=>e.atd.tag,(e,v)=>{e.atd.tag=v.toUpperCase();e.s=e.atd.tag},T);P('Solicitud',e=>e.atd.prompt,(e,v)=>e.atd.prompt=v,T);P('Valor por defecto',e=>e.atd.def,(e,v)=>e.atd.def=v,T)}));break;
     case 'mtext':out.push(sec('Texto',()=>{P('Contenido',e=>e.s,(e,v)=>e.s=v.replace(/\\P/g,'\n'),T);P('Estilo',e=>e.st||'Standard',(e,v)=>e.st=v,SEL,Object.keys(TSTY).map(k=>[k,k]));
-      P('Altura',e=>e.h,(e,v)=>{if(v>0)e.h=v});P('Rotación',e=>deg(e.rot||0),(e,v)=>e.rot=v*D2R);P('Ancho de columna',e=>e.w||0,(e,v)=>{if(v>=0)e.w=v})}));
+      P('Altura',e=>e.h,(e,v)=>{if(v>0)e.h=v});P('Rotación',e=>deg(e.rot||0),(e,v)=>e.rot=v*D2R);P('Ancho de columna',e=>e.w||0,(e,v)=>{if(v>=0)e.w=v});P('Justificación',e=>String(e.at||1),(e,v)=>e.at=+v,SEL,[['1','Superior izquierda'],['2','Superior centro'],['3','Superior derecha'],['4','Medio izquierda'],['5','Medio centro'],['6','Medio derecha'],['7','Inferior izquierda'],['8','Inferior centro'],['9','Inferior derecha']]);P('Dirección',()=>'Por estilo');P('Anotativo',()=>'No');P('Líneas',e=>String(e.s||'').split('\n').length)}));
       out.push(sec('Geometría',()=>{P('Posición X',e=>e.x,(e,v)=>e.x=v);P('Posición Y',e=>e.y,(e,v)=>e.y=v)}));break;
-    case 'dim':case 'rdim':case 'adim':out.push(sec('Cota',()=>{P('Estilo de cota',e=>e.ds||CDS,(e,v)=>e.ds=v,SEL,Object.keys(DSTY).map(k=>[k,k]));P('Medida',e=>{const t=comp(e).texts;return t.length?t.map(x=>x.s).join(' '):null});P('Texto reemplazado',e=>e.s||'',(e,v)=>{if(v)e.s=v;else delete e.s},T)}));break;
-    case 'ldr':out.push(sec('Directriz',()=>{P('Estilo',e=>e.ms||CMS,(e,v)=>e.ms=v,SEL,Object.keys(MSTY).map(k=>[k,k]));P('Contenido',e=>e.s||'',(e,v)=>e.s=v,T);P('Vértices',e=>e.pts.length)}));break;
-    case 'ins':{out.push(sec('Geometría',()=>{P('Posición X',e=>e.x,(e,v)=>e.x=v);P('Posición Y',e=>e.y,(e,v)=>e.y=v);P('Escala X',e=>e.sx||1,(e,v)=>{if(v)e.sx=v});P('Escala Y',e=>e.sy||1,(e,v)=>{if(v)e.sy=v});P('Rotación',e=>deg(e.rot||0),(e,v)=>e.rot=v*D2R)}));
-      out.push(sec('Varios',()=>{P('Nombre',e=>e.b)}));
+    case 'dim':case 'rdim':case 'adim':out.push(sec('Cota',()=>{P('Estilo de cota',e=>e.ds||CDS,(e,v)=>e.ds=v,SEL,Object.keys(DSTY).map(k=>[k,k]));P('Medida',e=>{const t=comp(e).texts;return t.length?t.map(x=>x.s).join(' '):null});P('Texto reemplazado',e=>e.s||'',(e,v)=>{if(v)e.s=v;else delete e.s},T);P('Anotativo',()=>'No')}));
+      out.push(...styleRows(DTABS,dimV,'dso'));break;
+    case 'ldr':out.push(sec('Directriz',()=>{P('Estilo',e=>e.ms||CMS,(e,v)=>e.ms=v,SEL,Object.keys(MSTY).map(k=>[k,k]));P('Contenido',e=>e.s||'',(e,v)=>e.s=v,T);P('Vértices',e=>e.pts.length)}));
+      out.push(...styleRows(MTABS,ldrV,'mso'));break;
+    case 'ins':{out.push(sec('Geometría',()=>{P('Posición X',e=>e.x,(e,v)=>e.x=v);P('Posición Y',e=>e.y,(e,v)=>e.y=v);P('Escala X',e=>e.sx||1,(e,v)=>{if(v)e.sx=v});P('Escala Y',e=>e.sy||1,(e,v)=>{if(v)e.sy=v});P('Rotación',e=>deg(e.rot||0),(e,v)=>e.rot=v*D2R);P('Posición Z',()=>0);P('Escala Z',()=>1)}));
+      out.push(sec('Varios',()=>{P('Nombre',e=>e.b);P('Unidades de bloque',()=>'Milímetros');P('Factor de unidad',()=>1);P('Objetos en el bloque',e=>(BLK[e.b]||{ents:[]}).ents.length);P('Inserciones de este bloque',e=>blkUsed(e.b))}));
       if(one){const A=blkAtts(e.b);if(A.length)out.push(sec('Atributos',()=>{for(const c of A)P(c.atd.tag,e=>attVal(e,c),(e,v)=>{e.att={...(e.att||{}),[c.atd.tag]:v}},T)}))}break}
     case 'hatch':out.push(sec('Patrón',()=>{P('Nombre',e=>e.fam?'(importado)':e.pat,(e,v)=>{e.pat=v;delete e.fam},SEL,Object.keys(PATS).map(k=>[k,PATN[k]||k]));P('Escala',e=>e.sc||1,(e,v)=>{if(v>0)e.sc=v});P('Ángulo',e=>e.ang||0,(e,v)=>e.ang=v)}));
-      out.push(sec('Geometría',()=>{P('Área',e=>{let a=0;e.loops.forEach((q,i)=>a+=(i?-1:1)*polyArea(q));return Math.abs(a)});P('Contornos',e=>e.loops.length)}));break;
+      out.push(sec('Geometría',()=>{P('Área',e=>{let a=0;e.loops.forEach((q,i)=>a+=(i?-1:1)*polyArea(q));return Math.abs(a)});P('Contornos',e=>e.loops.length);P('Origen X',()=>0);P('Origen Y',()=>0);P('Elevación',()=>0)}));
+      out.push(sec('Varios',()=>{P('Tipo',e=>e.fam?'Personalizado (importado)':e.pat==='SOLID'?'Sólido':'Predefinido');P('Asociativo',()=>'No');P('Estilo de isla',()=>'Normal');P('Anotativo',()=>'No')}));break;
     case 'img':out.push(sec('Geometría',()=>{P('Posición X',e=>e.x,(e,v)=>e.x=v);P('Posición Y',e=>e.y,(e,v)=>e.y=v);P('Anchura',e=>e.w,(e,v)=>{if(v>0){e.h*=v/e.w;e.w=v}});P('Altura',e=>e.h,(e,v)=>{if(v>0){e.w*=v/e.h;e.h=v}})}));
-      out.push(sec('Imagen',()=>{P('Brillo',e=>e.br!=null?e.br:50,(e,v)=>e.br=Math.max(0,Math.min(100,v)));P('Contraste',e=>e.ct!=null?e.ct:50,(e,v)=>e.ct=Math.max(0,Math.min(100,v)));P('Transparencia %',e=>Math.round((1-(e.fade!=null?e.fade:.6))*100),(e,v)=>e.fade=1-Math.max(0,Math.min(90,v))/100);P('Delimitada',e=>e.clip&&!e.clipOff?'Sí':'No');P('Archivo',e=>e.name||'')}));break;
+      out.push(sec('Imagen',()=>{P('Brillo',e=>e.br!=null?e.br:50,(e,v)=>e.br=Math.max(0,Math.min(100,v)));P('Contraste',e=>e.ct!=null?e.ct:50,(e,v)=>e.ct=Math.max(0,Math.min(100,v)));P('Transparencia %',e=>Math.round((1-(e.fade!=null?e.fade:.6))*100),(e,v)=>e.fade=1-Math.max(0,Math.min(90,v))/100);P('Delimitada',e=>e.clip&&!e.clipOff?'Sí':'No',(e,v)=>{if(e.clip)e.clipOff=v!=='S'},SEL,[['S','Sí'],['N','No']]);P('Archivo',e=>e.name||'');P('Tamaño en píxeles',e=>{const im=imgEl(e.img);return im&&im.naturalWidth?im.naturalWidth+' × '+im.naturalHeight:''});P('Rotación',()=>0)}));break;
     case 'point':out.push(sec('Geometría',()=>{P('Posición X',e=>e.x,(e,v)=>e.x=v);P('Posición Y',e=>e.y,(e,v)=>e.y=v)}));break;
     case 'xline':out.push(sec('Geometría',()=>{P('Punto base X',e=>e.x,(e,v)=>e.x=v);P('Punto base Y',e=>e.y,(e,v)=>e.y=v);P('Ángulo',e=>deg(e.a),(e,v)=>e.a=v*D2R)}));break;
     case 'table':out.push(sec('Tabla',()=>{P('Filas',e=>e.c.length);P('Columnas',e=>e.cw.length);P('Altura de texto',e=>e.th,(e,v)=>{if(v>0){const k=v/e.th;e.th=v;e.tth*=k;e.mg*=k}});P('Anchura total',e=>e.cw.reduce((a,b)=>a+b,0));P('Posición X',e=>e.x,(e,v)=>e.x=v);P('Posición Y',e=>e.y,(e,v)=>e.y=v)}));break;
     case 'duct':out.push(sec('Conducto',()=>{P('Tipo',e=>(DKIND[e.kind]||{}).n||e.kind);P('Secciones',e=>e.sec.map(q=>ductLabel?ductLabel(e.kind,q):q.w+'x'+q.h).join(' › '));P('Tramos',e=>e.sec.length);P('Longitud',e=>{let L=0;for(let i=0;i<e.pts.length-1;i++)L+=dist(e.pts[i],e.pts[i+1]);return L})}));break;
   }
+  if(t!=='vp')out.unshift(sec('__G',()=>{P('Transparencia',e=>e.tp||0,(e,v)=>{v=Math.max(0,Math.min(90,Math.round(v)));if(v)e.tp=v;else delete e.tp});P('Hipervínculo',e=>e.url||'',(e,v)=>{if(v)e.url=v;else delete e.url},T);P('Estilo de trazado',()=>'PorColor')}));
   return out;
 }
 function propsHtml(s){
-  const t=s.every(e=>e.t===s[0].t)?s[0].t:null;if(!t)return {html:'',rows:[]};
-  const defs=propDefs(t,s),rows=[];let h='';
-  for(const d of defs){if(!d.rows.length)continue;h+=`<div class="ph" data-ph="${esc(d.t)}">${esc(d.t)}</div><div class="pg">`;
+  const t=s.every(e=>e.t===s[0].t)?s[0].t:'*';
+  const defs=propDefs(t,s),rows=[];let h='',gen='';
+  for(const d of defs){if(!d.rows.length)continue;const G0=d.t==='__G';if(G0){gen=h;h=''}else h+=`<div class="ph${palC.has(d.t)?' c':''}" data-ph="${esc(d.t)}">${esc(d.t)}</div><div class="pg"${palC.has(d.t)?' hidden':''}>`;
     for(const r of d.rows){const vals=s.map(e=>{try{return r.get(e)}catch(x){return null}}),v0=vals[0],mixed=vals.some(v=>v!==v0&&!(typeof v==='number'&&typeof v0==='number'&&Math.abs(v-v0)<1e-9)),id='pp'+rows.length;rows.push({...r,id});
       const shown=mixed?'':typeof v0==='number'?fmP(v0):(v0==null?'':String(v0));
       let ctl;if(r.kind==='ro')ctl=`<span style="color:var(--mute)">${mixed?'*VARIAS*':esc(shown)}</span>`;
-      else if(r.kind==='sel')ctl=`<select id="${id}">${mixed?'<option value="__mix" selected>*VARIAS*</option>':''}${r.opts.map(([a,b])=>`<option value="${esc(a)}"${!mixed&&String(a)===String(v0)?' selected':''}>${esc(b)}</option>`).join('')}${!mixed&&!r.opts.some(o=>String(o[0])===String(v0))?`<option selected>${esc(String(v0))}</option>`:''}</select>`;
+      else if(r.kind==='sel'){if(r.optsFn)r.opts=r.optsFn(s[0]);}if(r.kind==='sel')ctl=`<select id="${id}">${mixed?'<option value="__mix" selected>*VARIAS*</option>':''}${r.opts.map(([a,b])=>`<option value="${esc(a)}"${!mixed&&String(a)===String(v0)?' selected':''}>${esc(b)}</option>`).join('')}${!mixed&&!r.opts.some(o=>String(o[0])===String(v0))?`<option selected>${esc(String(v0))}</option>`:''}</select>`;
       else if(r.kind==='vtx')ctl=`<span style="display:flex;gap:.2rem"><button class="btn" data-vstep="-1" style="padding:0 .5rem">‹</button><input id="${id}" value="${shown}" style="text-align:center"><button class="btn" data-vstep="1" style="padding:0 .5rem">›</button></span>`;
       else ctl=`<input id="${id}" value="${esc(shown)}" placeholder="${mixed?'*VARIAS*':''}"${r.kind==='num'?' inputmode="decimal"':''}>`;
       h+=`<span title="${esc(r.label)}">${esc(r.label)}</span><span>${ctl}</span>`}
-    h+='</div>'}
-  return {html:h,rows};
+    if(G0){const tmp=h;h=gen;gen=tmp}else h+='</div>'}
+  return {html:h,gen,rows};
 }
 /* ---------- panel ---------- */
 function refresh(){
@@ -4678,8 +4713,7 @@ function refresh(){
     h+=pg('Escala tipo línea',`<input id="pLts" inputmode="decimal" value="${lts==='__mix'?'':fmP(lts)}" placeholder="*VARIAS*">`);
     h+=pg('Grosor de línea',`<select id="pLw">${lw==='__mix'?MIX:''}${lwOpts(lw,true)}</select>`);
   }
-  h+='</div>';
-  const PH=propsHtml(s);h+=PH.html;
+  const PH=propsHtml(s);h+=PH.gen+'</div>'+PH.html;
   if(vps){
     const den=s.length===1?s[0].den:same(e=>e.den);
     h+=`<label class="pr"><span>Escala ventana</span><select id="pDen" class="inp">${den==='__mix'?MIX:''}${DENS.map(d=>`<option value="${d}" ${d===den?'selected':''}>${scaleStr(d)}</option>`).join('')}${den!=='__mix'&&!DENS.includes(den)?`<option value="${den}" selected>${scaleStr(den)}</option>`:''}</select></label>`;
@@ -4693,7 +4727,7 @@ function refresh(){
     h+=`<label class="chk"><input type="checkbox" id="pTL" ${tms.every(e=>e.lbl!==false)?'checked':''}> Mostrar tamaño y caudal en el plano</label>`}
   h+=`<div class="row" style="margin-top:10px"><button class="btn dan" id="selDel">Borrar</button><button class="btn" id="selNone">Quitar selección</button></div>`;
   info.innerHTML=h;
-  for(const hh of info.querySelectorAll('.ph'))hh.onclick=()=>{hh.classList.toggle('c');hh.nextElementSibling.hidden=hh.classList.contains('c')};
+  for(const hh of info.querySelectorAll('.ph'))hh.onclick=()=>{hh.classList.toggle('c');const c=hh.classList.contains('c');hh.nextElementSibling.hidden=c;if(c)palC.add(hh.dataset.ph);else palC.delete(hh.dataset.ph)};
   const pf=$('#pFilt');if(pf)pf.onchange=()=>{palFilter=pf.value;refresh()};
   for(const r of PH.rows){const el=$('#'+r.id);if(!el||r.kind==='ro')continue;
     el.onchange=()=>{let v=el.value;if(v==='__mix')return;if(r.kind==='num'||r.kind==='vtx'){if(String(v).trim()==='')return;v=+String(v).replace(/\s/g,'').replace(',','.');if(!isFinite(v)){msg('Valor no válido','e');refresh();return}}
