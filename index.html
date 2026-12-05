@@ -304,6 +304,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'2.8',d:'2026-12-05',t:['Ventanas de presentación: «Visualización bloqueada» como AutoCAD (VMULT → Bloquear/Desbloquear, o en Propiedades). Con la ventana bloqueada, la rueda y el encuadre mueven la hoja y no cambian la escala ni el encuadre del dibujo de dentro']},
   {v:'2.7.1',d:'2026-12-05',t:['Teclado español: la @ (AltGr+2) y los demás caracteres con AltGr (# \\ | [ ] { } €) se escriben en la línea de comandos aunque el cursor esté sobre el dibujo; coordenadas relativas @ en todos los comandos']},
   {v:'2.7',d:'2026-12-05',t:['RECTÁNGULO como AutoCAD: la segunda esquina ya no se ve afectada por Orto ni el rastreo polar (el cursor iba a saltos); opciones Chaflán, eMpalme, Grosor, Área, cotas y Rotación, que se recuerdan']},
   {v:'2.6',d:'2026-12-05',t:['Editar bloque in situ como EDITARREF de AutoCAD: Añadir al bloque y Quitar del bloque (REFSET), Guardar cambios y Descartar cambios desde la barra; referencias a objetos también sobre el resto del plano']},
@@ -879,6 +880,9 @@ function syncView(){
   if(act&&L.ents.includes(act))view=vpView(act,{...L.pv,W,H});else{act=null;view=L.pv}
 }
 function baseView(){return space==='model'?mview:layouts[space].pv}
+const vpMov=()=>space!=='model'&&act&&!act.lk;
+function m2p(vp,q){const r=vpRect(vp),pcx=(r[0]+r[2])/2,pcy=(r[1]+r[3])/2;return [pcx+(q[0]-vp.cx)/vp.den,pcy+(q[1]-vp.cy)/vp.den]}
+function lkMsg(){msg('La ventana tiene la visualización bloqueada: la rueda y el zoom mueven la hoja entera. Para desbloquearla: VMULT → Bloquear → No, o en Propiedades.','e')}
 function zoomExt(){
   if(space!=='model'&&!act){const [pw,ph]=paperSize(layouts[space]);zoomBox([0,0,pw,ph]);return}
   let b=[Infinity,Infinity,-Infinity,-Infinity];
@@ -888,7 +892,8 @@ function zoomExt(){
 }
 function zoomBox(b){
   try{zoomStack.push({...baseView()});if(zoomStack.length>50)zoomStack.shift()}catch(e){}
-  if(space!=='model'&&act){act.cx=(b[0]+b[2])/2;act.cy=(b[1]+b[3])/2;save()}
+  if(vpMov()){act.cx=(b[0]+b[2])/2;act.cy=(b[1]+b[3])/2;save()}
+  else if(space!=='model'&&act){const a=m2p(act,[b[0],b[1]]),c=m2p(act,[b[2],b[3]]);Object.assign(baseView(),fitV([a[0],a[1],c[0],c[1]]))}
   else Object.assign(baseView(),fitV(b));
   syncView();draw();
 }
@@ -3144,12 +3149,13 @@ function cPageSetup(){
 async function cMview(){
   if(space==='model'){msg('Las ventanas se crean en una presentación (pestañas de abajo).','e');return}
   if(act)deact(true);
-  const a=await gp('Primera esquina de la ventana');
+  const a=await gp('Primera esquina de la ventana o [Bloquear/Desbloquear]',{kws:['B','D','BL','DES']});
+  if(typeof a==='string'){const on=a[0]==='B';const l=await gsel(`Designe las ventanas que quiere ${on?'bloquear':'desbloquear'}`);if(!l)return;const vs=l.filter(e=>e.t==='vp');if(!vs.length){msg('No ha designado ninguna ventana','e');return}pushUndo();for(const v of vs){if(on)v.lk=1;else delete v.lk}save();after();msg(`${vs.length} ventana(s) ${on?'bloqueada(s): la rueda ya no cambia su zoom':'desbloqueada(s)'}`);return}
   const b=await gp('Esquina opuesta',{base:a,prev:c=>[PL_([a,[c[0],a[1]],c,[a[0],c[1]]],true)]});
   if(Math.abs(b[0]-a[0])<5||Math.abs(b[1]-a[1])<5){msg('Ventana demasiado pequeña','e');return}
   ensurePaperLayers();const v=add(makeVp([Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]));msg(`Ventana creada a escala ${scaleStr(v.den)}`);
 }
-function setAct(v){if(running)cancelReq();act=v;win=null;ents=model;sel.clear();syncView();msg(`Dentro de la ventana (escala ${scaleStr(v.den)}). Rueda: zoom del modelo dentro de la ventana · botón central: encuadrar · doble clic fuera para salir.`,'c');after()}
+function setAct(v){if(running)cancelReq();act=v;win=null;ents=model;sel.clear();syncView();msg(v.lk?`Dentro de la ventana (escala ${scaleStr(v.den)}, visualización BLOQUEADA). La rueda y el encuadre mueven la hoja, no el dibujo de la ventana · doble clic fuera para salir.`:`Dentro de la ventana (escala ${scaleStr(v.den)}). Rueda: zoom del modelo dentro de la ventana · botón central: encuadrar · doble clic fuera para salir.`,'c');after()}
 function deact(quiet){if(!act)return;if(running&&!quiet)cancelReq();act=null;if(space!=='model')ents=layouts[space].ents;sel.clear();syncView();if(!quiet)msg('Fuera de la ventana (espacio papel)');after()}
 async function cMs(){if(space==='model'){msg('Ya está en el Modelo','e');return}const vs=layouts[space].ents.filter(e=>e.t==='vp');if(!vs.length){msg('No hay ventanas en esta presentación','e');return}if(vs.length===1){setAct(vs[0]);return}deact(true);const r=await gpick('Designe el borde de la ventana');if(r&&r.e.t==='vp')setAct(r.e)}
 function cPs(){if(space==='model'){msg('Está en el Modelo','e');return}deact()}
@@ -3459,14 +3465,14 @@ async function cZoom(){
   if(q==='T'||q==='E'){zoomExt();return}
   if(q==='P'){const v=zoomStack.pop();if(!v){msg('No hay zoom previo','e');return}Object.assign(baseView(),v);syncView();draw();return}
   if(q==='O'){const s=await gsel('Designe objetos');if(!s)return;let b=[Infinity,Infinity,-Infinity,-Infinity];for(const e of s){const k=bb(e);b=[Math.min(b[0],k[0]),Math.min(b[1],k[1]),Math.max(b[2],k[2]),Math.max(b[3],k[3])]}zoomBox(b);return}
-  if(q==='C'){const c=await gp('Precise punto central');const h=await gnum('Indique altura de la vista',fmt(H/view.s));const v=baseView();zoomStack.push({...v});if(space!=='model'&&act){act.cx=c[0];act.cy=c[1]}else{v.cx=c[0];v.cy=c[1];v.s=H/(+h||H/view.s)}syncView();draw();return}
+  if(q==='C'){const c=await gp('Precise punto central');const h=await gnum('Indique altura de la vista',fmt(H/view.s));const v=baseView();zoomStack.push({...v});if(vpMov()){act.cx=c[0];act.cy=c[1]}else if(space!=='model'&&act){const q=m2p(act,c);v.cx=q[0];v.cy=q[1];v.s=H/((+h||H/view.s)/act.den)}else{v.cx=c[0];v.cy=c[1];v.s=H/(+h||H/view.s)}syncView();draw();return}
   if(q==='ES'){const t=await gtxt('Indique un factor de escala (nX o nXP)');if(t)zoomFactor(t);return}
   let a=q;if(q==='V')a=await gp('Precise primera esquina');
   const b=await gp('Precise esquina opuesta',{base:a,prev:c=>[PL_([a,[c[0],a[1]],c,[a[0],c[1]]],true)]});
   zoomBox([Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]);
 }
 function zoomFactor(t){const m=String(t).toUpperCase().match(/^([\d.,]+)\s*(XP|X)?$/);if(!m){msg('Factor no válido','e');return}const f=+m[1].replace(',','.');const v=baseView();zoomStack.push({...v});
-  if(m[2]==='XP'&&space!=='model'&&act){act.den=1/(f||1);msg('Escala de la ventana: '+scaleStr(act.den))}else if(m[2]==='X'||!m[2]){v.s*=m[2]?f:f/(view.s/v.s||1)}syncView();after()}
+  if(m[2]==='XP'&&space!=='model'&&act&&act.lk){lkMsg();return}if(m[2]==='XP'&&space!=='model'&&act){act.den=1/(f||1);msg('Escala de la ventana: '+scaleStr(act.den))}else if(m[2]==='X'||!m[2]){v.s*=m[2]?f:f/(view.s/v.s||1)}syncView();after()}
 
 /* ---------- inventario de comandos 2D (nombres y alias oficiales de AutoCAD en español) ---------- */
 const PENDING=[
@@ -4805,6 +4811,7 @@ function refresh(){
   if(vps){
     const den=s.length===1?s[0].den:same(e=>e.den);
     h+=`<label class="pr"><span>Escala ventana</span><select id="pDen" class="inp">${den==='__mix'?MIX:''}${DENS.map(d=>`<option value="${d}" ${d===den?'selected':''}>${scaleStr(d)}</option>`).join('')}${den!=='__mix'&&!DENS.includes(den)?`<option value="${den}" selected>${scaleStr(den)}</option>`:''}</select></label>`;
+    const lkv=same(e=>e.lk?'1':'0');h+=`<label class="pr"><span>Visualización bloqueada</span><select id="pLk" class="inp">${lkv==='__mix'?MIX:''}<option value="0" ${lkv==='0'?'selected':''}>No</option><option value="1" ${lkv==='1'?'selected':''}>Sí</option></select></label>`;
     if(s.length===1)h+=`<div class="row" style="margin-top:8px"><button class="btn" id="pCen">Centrar dibujo</button><button class="btn" id="pIn">Entrar</button></div>`;
   }
   const tms=s.filter(e=>e.t==='term');
@@ -4823,12 +4830,12 @@ function refresh(){
       pushUndo();for(const e of s){try{r.set(e,v)}catch(x){}delete e._bb}after()}}
   for(const b of info.querySelectorAll('[data-vstep]'))b.onclick=()=>{const n=s[0].pts.length;palV=(Math.min(palV,n-1)+(+b.dataset.vstep)+n)%n;refresh();draw()};
   const ch=(id,fn)=>{const el=$(id);if(el)el.onchange=ev=>{const v=ev.target.value;if(v==='__mix')return;pushUndo();s.forEach(e=>{fn(e,v);delete e._bb});after()}};
-  ch('#pLay',(e,v)=>e.layer=v);ch('#pCol',(e,v)=>{if(v==='BYLAYER')delete e.color;else e.color=+v});ch('#pLt',(e,v)=>{if(v==='BYLAYER')delete e.lt;else e.lt=v});ch('#pLw',(e,v)=>{if(v==='BYLAYER')delete e.lw;else e.lw=+v});ch('#pDen',(e,v)=>e.den=+v);
+  ch('#pLay',(e,v)=>e.layer=v);ch('#pCol',(e,v)=>{if(v==='BYLAYER')delete e.color;else e.color=+v});ch('#pLt',(e,v)=>{if(v==='BYLAYER')delete e.lt;else e.lt=v});ch('#pLw',(e,v)=>{if(v==='BYLAYER')delete e.lw;else e.lw=+v});ch('#pDen',(e,v)=>{if(e.lk){lkMsg();return}e.den=+v});ch('#pLk',(e,v)=>{if(v==='1')e.lk=1;else delete e.lk});
   const lt2=$('#pLts');if(lt2)lt2.onchange=()=>{const v=+lt2.value.replace(',','.');if(!(v>0))return;pushUndo();s.forEach(e=>{if(v===1)delete e.lts;else e.lts=v});after()};
   const tSz=$('#pTSz');if(tSz)tSz.onchange=()=>{const mm=tSz.value.replace(/,/g,'.').match(/^\s*(\d+(?:\.\d+)?)\s*(?:[x×X*]\s*(\d+(?:\.\d+)?))?\s*$/);if(!mm||!(+mm[1]>0)){msg('Escriba el tamaño como ancho x alto, por ejemplo 600x600','e');return}pushUndo();tms.forEach(e=>{e.w=+mm[1];e.h=mm[2]?+mm[2]:+mm[1];delete e._bb});after()};
   const tQ=$('#pTQ');if(tQ)tQ.onchange=()=>{const v=+tQ.value.replace(/\./g,'').replace(',','.');if(!(v>=0)||tQ.value.trim()===''){msg('Escriba el caudal en m³/h','e');return}pushUndo();tms.forEach(e=>{e.q=v});after()};
   const tL=$('#pTL');if(tL)tL.onchange=()=>{pushUndo();tms.forEach(e=>{if(tL.checked)delete e.lbl;else e.lbl=false;delete e._bb});after()};
-  const pc=$('#pCen');if(pc)pc.onclick=()=>{pushUndo();const b=modelExt();s[0].cx=(b[0]+b[2])/2;s[0].cy=(b[1]+b[3])/2;after()};
+  const pc=$('#pCen');if(pc)pc.onclick=()=>{if(s[0].lk){lkMsg();return}pushUndo();const b=modelExt();s[0].cx=(b[0]+b[2])/2;s[0].cy=(b[1]+b[3])/2;after()};
   const pi=$('#pIn');if(pi)pi.onclick=()=>setAct(s[0]);
   $('#selDel').onclick=()=>{pushUndo();s.forEach(e=>{const i=ents.indexOf(e);if(i>=0)ents.splice(i,1)});sel.clear();after()};
   $('#selNone').onclick=()=>{sel.clear();refresh();draw()};
@@ -4876,7 +4883,7 @@ cv.addEventListener('contextmenu',ev=>ev.preventDefault());
 inp.addEventListener('contextmenu',ev=>{if(inp.value.trim()){ev.preventDefault();enterKey()}});
 cv.addEventListener('pointerdown',ev=>{
   inCanvas=true;upd(ev);try{cv.setPointerCapture(ev.pointerId)}catch(e){}
-  if(ev.button===1||(ev.button===0&&req&&(req.kind==='pan'||req.kind==='zoomrt'))){ev.preventDefault();const v=baseView();pan={sx:mouseS[0],sy:mouseS[1],act,v,cx:act?act.cx:v.cx,cy:act?act.cy:v.cy,zoom:ev.button===0&&req.kind==='zoomrt',s:v.s,den:act&&act.den};if(pan.zoom)zoomStack.push({...v});return}
+  if(ev.button===1||(ev.button===0&&req&&(req.kind==='pan'||req.kind==='zoomrt'))){ev.preventDefault();const v=baseView(),A=vpMov()?act:null;pan={sx:mouseS[0],sy:mouseS[1],act:A,v,cx:A?A.cx:v.cx,cy:A?A.cy:v.cy,zoom:ev.button===0&&req.kind==='zoomrt',s:v.s,den:A&&A.den};if(pan.zoom)zoomStack.push({...v});return}
   if(ev.button===2){if(ev.shiftKey||ev.ctrlKey){snapMenu(ev.clientX,ev.clientY);return}rcDown={t:performance.now(),x:ev.clientX,y:ev.clientY};return}
   if(ev.button!==0)return;
   if(req&&req.kind==='pt'){if(req.override&&req.override!=='none'&&req.override!=='ext'&&req.override!=='par'&&!cands.length){msg(`No hay ningún punto «${SNAPN[req.override]}» bajo el cursor`,'e');return}givePoint(curPoint());return}
@@ -4900,7 +4907,7 @@ cv.addEventListener('pointermove',ev=>{
 let gripDrag=null;
 cv.addEventListener('pointerup',ev=>{if(ev.button===2&&rcDown){const d=rcDown;rcDown=null;rightClick(d.x,d.y,performance.now()-d.t);return}if(gripDrag&&ev.button===0){const g=gripDrag;gripDrag=null;if(g.moved&&req&&req.kind==='pt'&&gripMode){upd(ev);givePoint(curPoint());return}}if(pan){if(pan.act)save();pan=null;return}if(win&&win.drag){upd(ev);finishWin(...mouseS)}if(matchMedia('(pointer:fine)').matches&&!dlg.open)inp.focus()});
 cv.addEventListener('wheel',ev=>{ev.preventDefault();const r=cv.getBoundingClientRect(),sx=ev.clientX-r.left,sy=ev.clientY-r.top,v=baseView(),k0=Math.pow(1.0015,-ev.deltaY*(ev.deltaMode===1?30:1));
-  if(space!=='model'&&act){const pv={...v,W,H},V=vpView(act,pv),rr=vpRect(act),pcx=(rr[0]+rr[2])/2,pcy=(rr[1]+rr[3])/2,w0=[V.cx+(sx-W/2)/V.s,V.cy-(sy-H/2)/V.s];
+  if(vpMov()){const pv={...v,W,H},V=vpView(act,pv),rr=vpRect(act),pcx=(rr[0]+rr[2])/2,pcy=(rr[1]+rr[3])/2,w0=[V.cx+(sx-W/2)/V.s,V.cy-(sy-H/2)/V.s];
     act.den=Math.max(1e-4,Math.min(1e6,act.den/k0));const s2=pv.s/act.den,cx2=w0[0]-(sx-W/2)/s2,cy2=w0[1]+(sy-H/2)/s2;act.cx=cx2+(pcx-pv.cx)*act.den;act.cy=cy2+(pcy-pv.cy)*act.den;
     syncView();mouseW=toW(sx,sy);draw();clearTimeout(vpWheelT);vpWheelT=setTimeout(()=>{save();after()},400);return}
   const w=[v.cx+(sx-W/2)/v.s,v.cy-(sy-H/2)/v.s],k=Math.pow(1.0015,-ev.deltaY*(ev.deltaMode===1?30:1));v.s=Math.max(1e-6,Math.min(1e4,v.s*k));v.cx=w[0]-(sx-W/2)/v.s;v.cy=w[1]+(sy-H/2)/v.s;syncView();mouseW=toW(sx,sy);draw()},{passive:false});
