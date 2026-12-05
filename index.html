@@ -304,6 +304,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'2.7.1',d:'2026-12-05',t:['Teclado español: la @ (AltGr+2) y los demás caracteres con AltGr (# \\ | [ ] { } €) se escriben en la línea de comandos aunque el cursor esté sobre el dibujo; coordenadas relativas @ en todos los comandos']},
   {v:'2.7',d:'2026-12-05',t:['RECTÁNGULO como AutoCAD: la segunda esquina ya no se ve afectada por Orto ni el rastreo polar (el cursor iba a saltos); opciones Chaflán, eMpalme, Grosor, Área, cotas y Rotación, que se recuerdan']},
   {v:'2.6',d:'2026-12-05',t:['Editar bloque in situ como EDITARREF de AutoCAD: Añadir al bloque y Quitar del bloque (REFSET), Guardar cambios y Descartar cambios desde la barra; referencias a objetos también sobre el resto del plano']},
   {v:'2.5.2',d:'2026-12-05',t:['Dentro de Claude, Guardar (Ctrl+S) descarga el dibujo como .cadclima.json (Claude no deja bajar .cadclima); Abrir acepta ese archivo']},
@@ -4941,7 +4942,8 @@ document.addEventListener('keydown',ev=>{
   if(k==='Escape'){ev.preventDefault();closeMenu();acmpHide();$('#appm').classList.remove('open');$('#hist').classList.remove('big');inp.value='';if(req)cancelReq();else if(hotG.length){hotG=[];draw()}else{sel.clear();win=null;refresh();draw()}return}
   if(k==='Enter'||(k===' '&&!(req&&req.kind==='txt'))){ev.preventDefault();const v=inp.value;inp.value='';if(req&&v.trim()&&(req.kind==='pt'||req.kind==='num'))pushRecentIn(v.trim());submit(v);return}
   if((k==='Delete'||k==='Supr')&&!req&&!inp.value){if(sel.size){ev.preventDefault();run('BORRA')}return}
-  if(t!==inp&&k.length===1&&!ev.altKey){ev.preventDefault();inp.focus();inp.value+=k;acmpUpdate();draw();return}
+  const altGr=(ev.getModifierState&&ev.getModifierState('AltGraph'))||(ev.ctrlKey&&ev.altKey);
+  if(t!==inp&&k.length===1&&(!ev.altKey||altGr)&&(!(ev.ctrlKey||ev.metaKey)||altGr)){ev.preventDefault();inp.focus();inp.value+=k;acmpUpdate();draw();return}
   if(t!==inp&&k==='Backspace'){ev.preventDefault();inp.focus();inp.value=inp.value.slice(0,-1)}
 });
 inp.addEventListener('input',()=>{if(req&&req.kind!=='txt'&&/\s$/.test(inp.value))inp.value=inp.value.trimEnd();acmpUpdate();draw()});
