@@ -304,6 +304,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'2.5.1',d:'2026-12-05',t:['Editor de bloques: el botón «Guardar y cerrar» guarda directamente, sin preguntar']},
   {v:'2.5',d:'2026-12-05',t:['Editar bloques: EDITARBLOQUE (BE) o doble clic sobre un bloque; se edita en su sitio con el resto atenuado y al cerrar (CERRARBLOQUE / Guardar y cerrar) se actualizan todas sus inserciones; GUARDARBLOQUE y Descartar','Cambiar punto base de un bloque (CHANGEBASEPOINT) sin mover las inserciones']},
   {v:'2.4.1',d:'2026-12-05',t:['CHAFLÁN como AutoCAD: opciones Ángulo (longitud + ángulo desde la primera línea) y mÉtodo (Distancia/Ángulo); valores recordados']},
   {v:'2.4',d:'2026-12-05',t:['Propiedades ampliadas: todas las de estilo en cotas (líneas, flechas, texto, ajuste, unidades, tolerancias) y directrices, justificación de texto múltiple, transparencia e hipervínculo por objeto, Z/normal/altura de objeto, datos del bloque, sombreado e imagen','El radio de empalme y las distancias de chaflán se recuerdan (también al cerrar la app) y se ofrecen por defecto']},
@@ -4223,7 +4224,7 @@ async function cWblock(){
 const insInv=e=>mul(Sm(1/(e.sx||1),1/(e.sy||1)),mul(Rm(-(e.rot||0)),Tm(-e.x,-e.y)));
 function beBar(){let b=$('#beBar');if(!BEDIT){if(b)b.remove();return}if(!b){b=document.createElement('div');b.id='beBar';document.body.appendChild(b)}
   b.innerHTML=`<b>Editando el bloque «${esc(BEDIT.name)}»</b><span>Dibuje, borre o modifique como siempre. Lo demás del plano queda atenuado.</span><button class="btn pri" id="beOk">Guardar y cerrar</button><button class="btn" id="beNo">Descartar cambios</button>`;
-  $('#beOk').onclick=()=>run('CERRARBLOQUE');$('#beNo').onclick=()=>beClose(false)}
+  $('#beOk').onclick=()=>{if(running)cancelReq();beClose(true)};$('#beNo').onclick=()=>{if(running)cancelReq();beClose(false)}}
 async function cBedit(pre){
   if(BEDIT){msg('Ya está editando el bloque «'+BEDIT.name+'». Ciérrelo con CERRARBLOQUE','e');return}
   let e=pre&&pre.t==='ins'?pre:ents.find(o=>sel.has(o.id)&&o.t==='ins'),name=null;if(e){sel.clear();refresh()}
