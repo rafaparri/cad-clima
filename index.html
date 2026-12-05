@@ -148,6 +148,8 @@ body.lt #cmdrow{background:#fff;border-color:#b9bfc7}
 body.lt #prompt a{color:#0b64a8}
 #cmd{flex:1;height:100%;border:0;background:none;outline:none;padding:0 .3rem;text-transform:uppercase;user-select:text}
 #cmd::placeholder{color:#8d96a3;text-transform:none}
+#beBar{position:fixed;left:50%;top:.6rem;transform:translateX(-50%);z-index:9998;display:flex;align-items:center;gap:1rem;background:#3a2f14;color:#fff;border:2px solid #e0a000;border-radius:6px;padding:.6rem 1rem;box-shadow:0 8px 24px #0009;font-size:1.05rem}
+#beBar span{color:#e8dcc0;font-size:.9rem}#beBar button{white-space:nowrap}
 #updBar{position:fixed;left:50%;top:.6rem;transform:translateX(-50%);z-index:9999;display:none;align-items:center;gap:1rem;background:#2f343e;color:#fff;border:2px solid var(--acc);border-radius:6px;padding:.7rem 1rem;box-shadow:0 8px 24px #0009;font-size:1.05rem;max-width:90vw}
 #updBar button{white-space:nowrap}#updBar b{white-space:nowrap}
 #updBar span{color:#c8d0da;font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40vw}
@@ -295,13 +297,14 @@ const cv=$('#cv'),g2=cv.getContext('2d'),inp=$('#cmd'),hist=$('#hist'),promptEl=
 const TAU=Math.PI*2,D2R=Math.PI/180,EM=1/0.716;
 let W=800,H=600,DPR=1;
 let mview={cx:4500,cy:3000,s:0.08},view=mview;
-let model=[],layouts=[],space='model',act=null,ents=model,layers=[],cur='0',sel=new Set(),nid=1,ngid=1;
+let BEDIT=null;let model=[],layouts=[],space='model',act=null,ents=model,layers=[],cur='0',sel=new Set(),nid=1,ngid=1;
 const LTD0={CONTINUOUS:{d:'Continua',p:[]},DASHED:{d:'Trazos  __ __ __',p:[12.7,-6.35]},DASHED2:{d:'Trazos (x0,5)  _ _ _ _',p:[6.35,-3.175]},HIDDEN:{d:'Oculta  _ _ _ _',p:[6.35,-3.175]},HIDDEN2:{d:'Oculta (x0,5)',p:[3.175,-1.5875]},CENTER:{d:'Trazo y punto (ejes)  ____ _ ____',p:[31.75,-6.35,6.35,-6.35]},PHANTOM:{d:'Trazo y dos puntos  ____ _ _ ____',p:[31.75,-6.35,6.35,-6.35,6.35,-6.35]},DASHDOT:{d:'Trazo y punto  __ . __ .',p:[12.7,-6.35,0,-6.35]},DOT:{d:'Puntos  . . . . .',p:[0,-6.35]}};
 let LTD=JSON.parse(JSON.stringify(LTD0)),LTS=50,CELT='BYLAYER',CELTS=1;
 const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1,1.2,1.4,2];
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'2.5',d:'2026-12-05',t:['Editar bloques: EDITARBLOQUE (BE) o doble clic sobre un bloque; se edita en su sitio con el resto atenuado y al cerrar (CERRARBLOQUE / Guardar y cerrar) se actualizan todas sus inserciones; GUARDARBLOQUE y Descartar','Cambiar punto base de un bloque (CHANGEBASEPOINT) sin mover las inserciones']},
   {v:'2.4.1',d:'2026-12-05',t:['CHAFLÁN como AutoCAD: opciones Ángulo (longitud + ángulo desde la primera línea) y mÉtodo (Distancia/Ángulo); valores recordados']},
   {v:'2.4',d:'2026-12-05',t:['Propiedades ampliadas: todas las de estilo en cotas (líneas, flechas, texto, ajuste, unidades, tolerancias) y directrices, justificación de texto múltiple, transparencia e hipervínculo por objeto, Z/normal/altura de objeto, datos del bloque, sombreado e imagen','El radio de empalme y las distancias de chaflán se recuerdan (también al cerrar la app) y se ofrecen por defecto']},
   {v:'2.3',d:'2026-12-05',t:['Paleta de Propiedades como AutoCAD: General y todas las propiedades del objeto (geometría, radio, longitud, ángulo, vértices, texto, altura, estilo, escala y rotación de bloques, atributos, patrón de sombreado, imagen…), editables y con *VARIAS* en selecciones múltiples; desplegable para filtrar por tipo','Polilíneas con grosor: ancho global, inicial y final por tramo (paleta y EDITPOL › Grosor); se dibujan, imprimen y se guardan/leen en DXF']},
@@ -838,7 +841,8 @@ function loadStyles(o){
 }
 let CJ={},CJT=null;
 const snapState=()=>JSON.stringify({tbsty:TBSTY,ctb:CTB,blk:BLK,cj:CJ,cjt:CJT,model,layouts,layers,ltd:LTD,lts:LTS,celt:CELT,celts:CELTS,cecol:CECOL,celw:CELW,dsty:DSTY,cds:CDS,dso:DSO,tsty:TSTY,cts:CTS,msty:MSTY,cms:CMS,cur,nid,ngid},rep);
-function pushUndo(){undoSt.push(snapState());if(undoSt.length>100)undoSt.shift();redoSt=[]}
+function pushUndoReal(){undoSt.push(snapState());if(undoSt.length>100)undoSt.shift();redoSt=[]}
+function pushUndo(){if(BEDIT){BEDIT.st.push(JSON.stringify(BEDIT.kids));BEDIT.rd=[];return}undoSt.push(snapState());if(undoSt.length>100)undoSt.shift();redoSt=[]}
 function restore(s){
   const o=JSON.parse(s);model=o.model||o.ents||[];layouts=o.layouts||[];layers=(o.layers||[]).map(l=>({lt:'CONTINUOUS',lw:0.25,plot:true,...l}));
   LTD=Object.assign(JSON.parse(JSON.stringify(LTD0)),o.ltd||{});LTS=o.lts!=null?o.lts:50;CELT=o.celt||'BYLAYER';CELTS=o.celts||1;CECOL=o.cecol!=null?o.cecol:null;CELW=o.celw!=null?o.celw:null;loadStyles(o);for(const e of model)if(COMP[e.t])delete e._bb;
@@ -848,8 +852,8 @@ function restore(s){
 function mod(){if(running){if(!running.dirty){pushUndo();running.dirty=true}}else pushUndo()}
 function add(e){mod();if(!e.id)e.id=nid++;if(!e.layer)e.layer=cur;ensureLayer(e.layer);if(!e._cl&&!e.tb&&e.t!=='vp'){if(e.lt===undefined&&CELT!=='BYLAYER')e.lt=CELT;if(e.color===undefined&&CECOL!=null)e.color=CECOL;if(e.lw===undefined&&CELW!=null)e.lw=CELW;if(e.lts===undefined&&CELTS!==1)e.lts=CELTS}ents.push(e);return e}
 function rem(e){mod();const i=ents.indexOf(e);if(i>=0)ents.splice(i,1);sel.delete(e.id);if(e===act)deact()}
-function undo(){if(!undoSt.length){msg('Nada que deshacer');return false}redoSt.push(snapState());restore(undoSt.pop());msg('Deshecho');after();return true}
-function redo(){if(!redoSt.length){msg('Nada que rehacer');return}undoSt.push(snapState());restore(redoSt.pop());msg('Rehecho');after()}
+function undo(){if(BEDIT){const s=BEDIT.st.pop();if(!s){msg('Nada que deshacer en el bloque');return false}(BEDIT.rd=BEDIT.rd||[]).push(JSON.stringify(BEDIT.kids));BEDIT.kids.length=0;BEDIT.kids.push(...JSON.parse(s));msg('Deshecho');after();return true}if(!undoSt.length){msg('Nada que deshacer');return false}redoSt.push(snapState());restore(undoSt.pop());msg('Deshecho');after();return true}
+function redo(){if(BEDIT){const s=(BEDIT.rd||[]).pop();if(!s){msg('Nada que rehacer');return}BEDIT.st.push(JSON.stringify(BEDIT.kids));BEDIT.kids.length=0;BEDIT.kids.push(...JSON.parse(s));msg('Rehecho');after();return}if(!redoSt.length){msg('Nada que rehacer');return}undoSt.push(snapState());restore(redoSt.pop());msg('Rehecho');after()}
 function save(){try{localStorage.setItem('cadclima.img',JSON.stringify(IMGS))}catch(e){}try{localStorage.setItem('cadclima.v1',snapState());localStorage.setItem('cadclima.sp',JSON.stringify(space))}catch(e){}}
 function after(){save();refresh();renderSpaces();draw()}
 
@@ -963,7 +967,7 @@ function renderEnts(c,vw,list,light,o){
     if(dash)c.setLineDash(dash);const ga=c.globalAlpha;if(e.tp)c.globalAlpha=ga*(1-e.tp/100);drawEnt(c,vw,e);c.globalAlpha=ga;if(dash)c.setLineDash([]);
   }
 }
-function renderModel(c,vw,light,ui){c.fillStyle=ui?S.bgModel:(light?'#ffffff':'#1a1e24');c.fillRect(0,0,vw.W,vw.H);if(ui&&S.grid)drawGrid(c,vw,light);renderEnts(c,vw,model,light,{mode:'model',sel:ui})}
+function renderModel(c,vw,light,ui){c.fillStyle=ui?S.bgModel:(light?'#ffffff':'#1a1e24');c.fillRect(0,0,vw.W,vw.H);if(ui&&S.grid)drawGrid(c,vw,light);if(BEDIT&&ui){c.save();c.globalAlpha=0.28;renderEnts(c,vw,BEDIT.real?model.filter(e=>e!==BEDIT.ins):model,light,{mode:'model',sel:false});c.restore();renderEnts(c,vw,BEDIT.kids,light,{mode:'model',sel:ui});return}renderEnts(c,vw,model,light,{mode:'model',sel:ui})}
 function renderLayout(c,L,pv,ui){
   fieldL=L;const [pw,ph]=paperSize(L),X=x=>pv.W/2+(x-pv.cx)*pv.s,Y=y=>pv.H/2-(y-pv.cy)*pv.s;
   c.fillStyle=ui?S.bgPaper:'#ffffff';c.fillRect(0,0,pv.W,pv.H);
@@ -3125,6 +3129,7 @@ function deact(quiet){if(!act)return;if(running&&!quiet)cancelReq();act=null;if(
 async function cMs(){if(space==='model'){msg('Ya está en el Modelo','e');return}const vs=layouts[space].ents.filter(e=>e.t==='vp');if(!vs.length){msg('No hay ventanas en esta presentación','e');return}if(vs.length===1){setAct(vs[0]);return}deact(true);const r=await gpick('Designe el borde de la ventana');if(r&&r.e.t==='vp')setAct(r.e)}
 function cPs(){if(space==='model'){msg('Está en el Modelo','e');return}deact()}
 function setSpace(sp){
+  if(BEDIT&&sp!=='model'){msg('Cierre antes el editor de bloques (CERRARBLOQUE)','e');renderSpaces();return}
   if(running)cancelReq();space=sp;act=null;ents=sp==='model'?model:layouts[sp].ents;sel.clear();win=null;
   if(sp!=='model')ensurePv(layouts[sp]);syncView();after();
 }
@@ -3444,8 +3449,8 @@ const PENDING=[
 ['CONTORNO','BO BOUNDARY','Contorno: polilínea cerrada de un área','Dibujo'],['REGION','REG','Región a partir de objetos cerrados','Dibujo'],
 ['EDITSPLINE','SPE SPLINEDIT','Editar spline','Modificar'],
 ['LINEAM','ML MLINE','Multilínea','Dibujo'],['COBERTURA','WIPEOUT','Cobertura (tapa lo que hay debajo)','Dibujo'],
-['EDITARBLOQUE','BE BEDIT','Editor de bloques','Bloques'],
-['CERRARBLOQUE','BC BCLOSE','Cerrar editor de bloques','Bloques'],['GUARDARBLOQUE','BS BSAVE','Guardar definición de bloque','Bloques'],
+
+
 ['ESTADOVISBLOQUE','BVS','Estados de visibilidad de bloque dinámico','Bloques'],['PARAMBLOQUE','PARAM','Parámetros de bloque dinámico','Bloques'],
 ['REFX','XR XREF','Referencias externas','Referencias'],['ENLAZARX','XA XATTACH','Enlazar DWG como referencia','Referencias'],['UNIRX','XB XBIND','Unir definiciones de referencia','Referencias'],['DELIMITARX','XC XCLIP','Delimitar referencia o bloque','Referencias'],
 ['REFEXTERNAS','ER EXTERNALREFERENCES','Paleta de referencias externas','Referencias'],
@@ -3531,6 +3536,10 @@ const CMDS=[
   ['ATRDEF','ATT ATTDEF DDATTDEF','Definir atributos','Bloques',cAttDef,'Crea un atributo (etiqueta, solicitud, valor por defecto) para incluir en un bloque.'],
   ['ATREDIT','ATE ATTEDIT DDATTE EATTEDIT EDITATRINSITU ATI','Editar atributos','Bloques',()=>cAttEdit(),'Cambia los valores de los atributos de un bloque insertado (también con doble clic).'],
   ['SPLINE','SPL','Spline','Dibujo',cSpline,'Curva suave que pasa por los puntos que indique; C para cerrarla.'],
+  ['EDITARBLOQUE','BE BEDIT EDITBLOQUE EDITARREF REFEDIT','Editar bloque','Bloques',()=>cBedit(),'Edita la definición de un bloque en su sitio: el resto del plano se atenúa; al cerrar se actualizan todas las inserciones.'],
+  ['CERRARBLOQUE','BC BCLOSE REFCLOSE CERRARREF','Cerrar editor de bloques','Bloques',cBclose,'Termina la edición del bloque guardando o descartando los cambios.'],
+  ['GUARDARBLOQUE','BS BSAVE','Guardar bloque','Bloques',cBsave,'Guarda la definición del bloque sin salir del editor.'],
+  ['CHANGEBASEPOINT','CBP CAMBIARPUNTOBASE','Cambiar punto base','Bloques',cChangeBase,'Cambia el punto base de un bloque sin mover sus inserciones.'],
   ['BLOQUE','B BL BLOCK','Crear bloque','Bloques',cBlock,'Define un bloque con nombre a partir de objetos y un punto base (convertir, conservar o suprimir).'],
   ['INSERT','I INSERTAR INSERTARBLOQUE','Insertar bloque','Bloques',cInsert,'Inserta un bloque del dibujo o un DWG/DXF como bloque, con escala y rotación.'],
   ['BLOQUEDISC','W WBLOCK BLD','Guardar bloque en archivo','Bloques',cWblock,'Guarda un bloque, unos objetos o el dibujo en un DXF aparte.'],
@@ -3721,7 +3730,7 @@ OPCIONES:`<circle cx="12" cy="12" r="3.2" stroke="${IA}"/><path d="M12 2v3M12 19
 LAYX:`<path d="M12 3 3 8l9 5 9-5z"/><path d="M3 12l9 5 9-5" stroke="${IA}"/>`,
 INSERT:`<rect x="3" y="9" width="11" height="11"/><path d="M14 4h6v6M20 4l-9 9" stroke="${IA}"/>`,
 BLOQUE:`<rect x="4" y="4" width="16" height="16"/><path d="M4 12h16M12 4v16" stroke="${IA}"/>`,
-EDITBLOQUE:`<rect x="3" y="7" width="12" height="12"/><path d="M14 10l6-6 2 2-6 6h-2z" stroke="${IA}"/>`,
+EDITARBLOQUE:`<rect x="3" y="7" width="12" height="12"/><path d="M14 10l6-6 2 2-6 6h-2z" stroke="${IA}"/>`,
 ATRDEF:`<rect x="3" y="6" width="18" height="12"/><path d="M7 15l2.5-6 2.5 6M8 13h3M15 9v6" stroke="${IA}"/>`,
 ATREDIT:`<rect x="3" y="6" width="18" height="12"/><path d="M7 10h10M7 14h6" stroke="${IA}"/>`,
 ATRSINC:`<rect x="3" y="6" width="18" height="12"/><path d="M8 12a4 4 0 0 1 7-2.6M16 12a4 4 0 0 1-7 2.6" stroke="${IA}"/>`,
@@ -3833,13 +3842,13 @@ const DD={
   CAMPOACTAUTO:[['CAMPOACTAUTO','Actualizar automáticamente: activado'],['CAMPOACTAUTO','Actualizar automáticamente: desactivado']],
   U:[['U','Deshacer'],['DESHACER','Deshacer varios…']],
   REHACER:[['REHACER','Rehacer'],['REHACERM','Rehacer varios…']]};
-const RL={RAYO:'Rayo',LINEAM:'Multilínea',CONTORNO:'Contorno',REVNUBE:'Nube de revisión',SPLINE:'Spline',REGION:'Región',SOMBREA:'Sombreado',DEGRADADO:'Degradado',ARANDELA:'Arandela',COBERTURA:'Cobertura',FUSIONARCURVAS:'Fusionar curvas',MATRIZTRAYECTORIA:'Matriz de trayectoria',PARTEPUNTO:'Partir en punto',ACOORDENADA:'Coordenada',DIRECTRIZ:'Directriz',AÑADIRDIRECTRIZ:'Añadir directriz',ELIMINARDIRECTRIZ:'Eliminar directriz',ALINEARDIRECTRIZ:'Alinear directrices',RECOPILARDIRECTRIZ:'Recopilar directrices',TABLA:'Tabla',ESTILOTABLA:'Estilo de tabla',EXPORTATABLA:'Exporta Tabla',PEGADOESP:'Pegado especial',INSERT:'Insertar',INSERTARRECIENTE:'Bloques recientes',BLOQUE:'Crear',BLOQUEDISC:'Escribir bloque',CHANGEBASEPOINT:'Change Base Point',BASE:'Establece punto base',EDITBLOQUE:'Editor de bloque',ATRDEF:'Definir Atributos',ATREDIT:'Única',ATRSINC:'Conservar Visualización',GESTATR:'Gestionar Atributos',ORTOGRAFIA:'Ortografía',ACOTARAPIDA:'Cota rápida',ACOINSPEC:'Inspección',TOLERANCIA:'Tolerancia',ACOEDIC:'Oblicua',ACOTEDIC:'Editar texto de cota',ACOREASOCIAR:'Reasociar',ACOACTUALIZAR:'Actualizar',CAMPO:'Campo',CAMPOACT:'Actualizar campos',CAMPORESALTAR:'Resaltar campos',CAMPOACTAUTO:'Actualizar automáticamente',ESCALAACT:'Añadir escala actual',LISTAESCALAS:'Lista de escalas',ESCALAOBJ:'Añadir/Borrar escalas',REFX:'Referencia DWG',DELX:'DelX',REFEDIT:'Editar Referencia In-Situ',DWFENLAZA:'Enlaza DWF',DGNENLAZA:'Enlaza DGN',PDFENLAZA:'Enlaza PDF',IMAGENAJUSTE:'Ajustar',IMAGENDELIM:'Delimitar',IMAGENCALIDAD:'Calidad',IMAGENMARCO:'Oculta Marco de Imagen',IMPORTARDGN:'Importar DGN',IMPORTARIFC:'Importar IFC',ACISIN:'Archivo ACIS',OLE:'Objeto OLE',HIPERVINCULO:'Hipervínculo',EXTRACDATOS:'Extracción de Datos',ACTDATOS:'Actualizar Datos',VINCULODATOS:'Vínculo de Datos',NUBEPUNTOS:'Nube de Puntos',COPIARPEGARCFG:'Ajustes de Copiar y Pegar',CAPDES:'Desactivar capa',CAPAISL:'Aislar capa',CAPINUT:'Inutilizar capa',CAPBLQ:'Bloquear capa',CAPACT:'Hacer actual la capa del objeto',IGUALARCAPA:'Igualar capa',CAPPREV:'Capa previa',CAPDESISL:'Desaislar capa',CAPACTTODO:'Activar todas las capas',CAPDESBLQ:'Desbloquear capa',CAPREUT:'Reutilizar todas las capas',CAPCAMBIAR:'Cambiar a capa actual',CAPCOPIAR:'Copiar objetos en nueva capa',CAPFUSIONAR:'Fusionar capas',CAPBORRAR:'Suprimir capa',CAPRECORRER:'Recorrido de capas',CAPAESTADO:'Estados de capa',CAPCONGVP:'Inutilizar en otras ventanas',IMAGEN:'Enlazar',DESHACER:'Deshacer varios',REHACERM:'Rehacer varios',LIMPIA:'Limpiar',UNIDADES:'Unidades',RENOMBRA:'Renombrar',AUDIT:'Auditar',RECUPERA:'Recuperar',GUARDARCOMO:'Guardar como',VISTAPRELIM:'Vista preliminar',ESTILO:'Estilo de texto'};
+const RL={RAYO:'Rayo',LINEAM:'Multilínea',CONTORNO:'Contorno',REVNUBE:'Nube de revisión',SPLINE:'Spline',REGION:'Región',SOMBREA:'Sombreado',DEGRADADO:'Degradado',ARANDELA:'Arandela',COBERTURA:'Cobertura',FUSIONARCURVAS:'Fusionar curvas',MATRIZTRAYECTORIA:'Matriz de trayectoria',PARTEPUNTO:'Partir en punto',ACOORDENADA:'Coordenada',DIRECTRIZ:'Directriz',AÑADIRDIRECTRIZ:'Añadir directriz',ELIMINARDIRECTRIZ:'Eliminar directriz',ALINEARDIRECTRIZ:'Alinear directrices',RECOPILARDIRECTRIZ:'Recopilar directrices',TABLA:'Tabla',ESTILOTABLA:'Estilo de tabla',EXPORTATABLA:'Exporta Tabla',PEGADOESP:'Pegado especial',INSERT:'Insertar',INSERTARRECIENTE:'Bloques recientes',BLOQUE:'Crear',BLOQUEDISC:'Escribir bloque',CHANGEBASEPOINT:'Change Base Point',BASE:'Establece punto base',EDITARBLOQUE:'Editor de bloque',ATRDEF:'Definir Atributos',ATREDIT:'Única',ATRSINC:'Conservar Visualización',GESTATR:'Gestionar Atributos',ORTOGRAFIA:'Ortografía',ACOTARAPIDA:'Cota rápida',ACOINSPEC:'Inspección',TOLERANCIA:'Tolerancia',ACOEDIC:'Oblicua',ACOTEDIC:'Editar texto de cota',ACOREASOCIAR:'Reasociar',ACOACTUALIZAR:'Actualizar',CAMPO:'Campo',CAMPOACT:'Actualizar campos',CAMPORESALTAR:'Resaltar campos',CAMPOACTAUTO:'Actualizar automáticamente',ESCALAACT:'Añadir escala actual',LISTAESCALAS:'Lista de escalas',ESCALAOBJ:'Añadir/Borrar escalas',REFX:'Referencia DWG',DELX:'DelX',REFEDIT:'Editar Referencia In-Situ',DWFENLAZA:'Enlaza DWF',DGNENLAZA:'Enlaza DGN',PDFENLAZA:'Enlaza PDF',IMAGENAJUSTE:'Ajustar',IMAGENDELIM:'Delimitar',IMAGENCALIDAD:'Calidad',IMAGENMARCO:'Oculta Marco de Imagen',IMPORTARDGN:'Importar DGN',IMPORTARIFC:'Importar IFC',ACISIN:'Archivo ACIS',OLE:'Objeto OLE',HIPERVINCULO:'Hipervínculo',EXTRACDATOS:'Extracción de Datos',ACTDATOS:'Actualizar Datos',VINCULODATOS:'Vínculo de Datos',NUBEPUNTOS:'Nube de Puntos',COPIARPEGARCFG:'Ajustes de Copiar y Pegar',CAPDES:'Desactivar capa',CAPAISL:'Aislar capa',CAPINUT:'Inutilizar capa',CAPBLQ:'Bloquear capa',CAPACT:'Hacer actual la capa del objeto',IGUALARCAPA:'Igualar capa',CAPPREV:'Capa previa',CAPDESISL:'Desaislar capa',CAPACTTODO:'Activar todas las capas',CAPDESBLQ:'Desbloquear capa',CAPREUT:'Reutilizar todas las capas',CAPCAMBIAR:'Cambiar a capa actual',CAPCOPIAR:'Copiar objetos en nueva capa',CAPFUSIONAR:'Fusionar capas',CAPBORRAR:'Suprimir capa',CAPRECORRER:'Recorrido de capas',CAPAESTADO:'Estados de capa',CAPCONGVP:'Inutilizar en otras ventanas',IMAGEN:'Enlazar',DESHACER:'Deshacer varios',REHACERM:'Rehacer varios',LIMPIA:'Limpiar',UNIDADES:'Unidades',RENOMBRA:'Renombrar',AUDIT:'Auditar',RECUPERA:'Recuperar',GUARDARCOMO:'Guardar como',VISTAPRELIM:'Vista preliminar',ESTILO:'Estilo de texto'};
 const RIB={
   inicio:[{t:'Dibujar',cols:[{c:'LINEA',dd:DD.LINEA},{c:'POL',dd:DD.POL},{c:'CIRCULO',dd:DD.CIRCULO},{c:'ARCO',dd:DD.ARCO},[{c:'ELIPSE',io:1,dd:DD.ELIPSE},{c:'PUNTO',io:1,dd:DD.PUNTO},{c:'SOMBREA',io:1,dd:DD.SOMBREA}],['!RECTANG','!REGION','!ARANDELA'],[{c:'SPLINE',io:1,dd:DD.SPLINE},{c:'REVNUBE',io:1,dd:DD.REVNUBE},'!COBERTURA']]},
     {t:'Modificar',cols:[{c:'DESPLAZA',dd:DD.DESPLAZA},{c:'COPIA',dd:DD.COPIA},{c:'ESTIRA',dd:DD.ESTIRA},{c:'EMPALME',dd:DD.EMPALME},{c:'MATRIZ',l:'Matriz rectangular',dd:DD.MATRIZ},[{c:'RECORTA',io:1,dd:DD.RECORTA},{c:'PARTE',io:1,dd:DD.PARTE},'!DESCOMP'],['!GIRA','!SIMETRIA','!ESCALA'],['!DESFASE','!UNIR','!LONGITUD'],'BORRA']},
     {t:'Anotación',cols:[{c:'TEXTOM',l:'Texto Multilínea',dd:DD.TEXTOM},[{c:'ACOLINEAL',io:1,dd:DD.ACOLINEAL},{c:'DIRECTRIZM',io:1,dd:DD.DIRECTRIZM},{c:'TABLA',io:1,dd:DD.TABLA}]]},
     {t:'Capas',cols:[{c:'CAPA',l:'Propiedades de capa'},{grid:[['!CAPDES','!CAPAISL','!CAPINUT','!CAPBLQ','!CAPACT','!IGUALARCAPA','!CAPPREV','!CAPDESISL','!CAPACTTODO'],['!CAPDESBLQ','!CAPREUT','!CAPCAMBIAR','!CAPCOPIAR','!CAPFUSIONAR','!CAPBORRAR','!CAPRECORRER','!CAPAESTADO','!CAPCONGVP']],combo:'layerZ'}]},
-    {t:'Bloque',cols:[{c:'INSERT',l:'Insertar'},{c:'CHANGEBASEPOINT',l:'Change Base Point'},['!BLOQUE','!EDITBLOQUE','!ATRDEF']]},
+    {t:'Bloque',cols:[{c:'INSERT',l:'Insertar'},{c:'CHANGEBASEPOINT',l:'Change Base Point'},['!BLOQUE','!EDITARBLOQUE','!ATRDEF']]},
     {t:'Propiedades',launch:'PROPIEDADES',cols:[['!IGUALARPROP','!LIST','!PROPIEDADESRAPIDAS'],{combo:'propsZ'}]},
     {t:'Portapapeles',cols:[{c:'PEGARPP',l:'Pegar',dd:DD.PEGARPP},{c:'COPIARPEGARCFG',l:'Ajustes de Copiar y Pegar'},['!CORTARPP','!COPIARPP','!COPIABASE']]}],
   anotar:[{t:'Texto',launch:'ESTILO',cols:[{c:'TEXTOM',l:'Texto Multilínea',dd:DD.TEXTOM},'ORTOGRAFIA',{combo:'tstyZ'}]},
@@ -3851,7 +3860,7 @@ const RIB={
     {t:'Medir',cols:['DIST','AREA','MEDIRGEOM']}],
   insertar:[{t:'Referencia',launch:'REFX',cols:['REFX','DELX','REFEDIT','DWFENLAZA','DGNENLAZA','PDFENLAZA']},
     {t:'Imágenes',launch:'IMAGEN',cols:[{c:'ENLAZARIMG',l:'Insertar imagen'},'IMAGEN',['AJUSTARIMG','DELIMITARIMG','IMAGENMARCO']]},
-    {t:'Bloque',cols:[{c:'INSERT',l:'Insertar'},{c:'BLOQUE',dd:DD.BLOQUE},{c:'CHANGEBASEPOINT',l:'Change Base Point'},{c:'BASE',l:'Establece punto base'},{c:'EDITBLOQUE',l:'Editor de bloque'}]},
+    {t:'Bloque',cols:[{c:'INSERT',l:'Insertar'},{c:'BLOQUE',dd:DD.BLOQUE},{c:'CHANGEBASEPOINT',l:'Change Base Point'},{c:'BASE',l:'Establece punto base'},{c:'EDITARBLOQUE',l:'Editor de bloque'}]},
     {t:'Atributos',launch:'GESTATR',cols:['ATRDEF',{c:'ATREDIT',l:'Única'},{c:'ATRSINC',l:'Conservar Visualización'},{c:'GESTATR',l:'Gestionar Atributos'}]},
     {t:'Importar',cols:[{c:'ABRIR',l:'Importar'},'IMPORTARDGN',{c:'IMPORTARPDF',l:'Importar PDF'},'IMPORTARIFC']},
     {t:'Datos',cols:['ACISIN','OLE','HIPERVINCULO',['EXTRACDATOS','ACTDATOS'],'VINCULODATOS','NUBEPUNTOS']}],
@@ -4209,6 +4218,45 @@ async function cWblock(){
   else if(r.o==='T'){list=model;fn=docName}
   else{let l=pre.length?pre:await gsel('Designe objetos');if(!l)return;const b=await gp('Punto base',{});list=l.map(e=>applyM(clone(e),Tm(-b[0],-b[1])));fn='bloque'}
   await saveOut(fn+'.dxf',toDXF(list));
+}
+/* ---------- editor de bloques (edición en sitio, como EDITARREF / EDITARBLOQUE) ---------- */
+const insInv=e=>mul(Sm(1/(e.sx||1),1/(e.sy||1)),mul(Rm(-(e.rot||0)),Tm(-e.x,-e.y)));
+function beBar(){let b=$('#beBar');if(!BEDIT){if(b)b.remove();return}if(!b){b=document.createElement('div');b.id='beBar';document.body.appendChild(b)}
+  b.innerHTML=`<b>Editando el bloque «${esc(BEDIT.name)}»</b><span>Dibuje, borre o modifique como siempre. Lo demás del plano queda atenuado.</span><button class="btn pri" id="beOk">Guardar y cerrar</button><button class="btn" id="beNo">Descartar cambios</button>`;
+  $('#beOk').onclick=()=>run('CERRARBLOQUE');$('#beNo').onclick=()=>beClose(false)}
+async function cBedit(pre){
+  if(BEDIT){msg('Ya está editando el bloque «'+BEDIT.name+'». Ciérrelo con CERRARBLOQUE','e');return}
+  let e=pre&&pre.t==='ins'?pre:ents.find(o=>sel.has(o.id)&&o.t==='ins'),name=null;if(e){sel.clear();refresh()}
+  if(!e){const r=await gpick('Designe la referencia a bloque que desea editar o Intro para elegir de la lista',[]);
+    if(r&&r.e){if(r.e.t!=='ins'){msg('Eso no es un bloque','e');return}e=r.e}
+    else{const names=Object.keys(BLK).sort();if(!names.length){msg('El dibujo no tiene bloques','e');return}
+      name=await new Promise(res=>{let done=false;const fin=v=>{if(!done){done=true;res(v)}};
+        dialog('Editar definición de bloque',`<div id="beG" style="display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem;max-height:50vh;overflow-y:auto">${names.map(n=>`<button type="button" class="btn" data-b="${esc(n)}" style="display:flex;flex-direction:column;align-items:center;gap:.2rem;padding:.4rem"><img src="${blkPreview(n,96,64)}" width="96" height="64"><span style="font-size:.85rem">${esc(n)}</span></button>`).join('')}</div>`,[['Cancelar',()=>fin(null)]],true);
+        $('#beG').onclick=ev=>{const b=ev.target.closest('[data-b]');if(b){dlg.close();fin(b.dataset.b)}};const h=()=>{dlg.removeEventListener('close',h);setTimeout(()=>fin(null),80)};dlg.addEventListener('close',h)});
+      if(!name)return}}
+  if(space!=='model'&&!(e&&model.includes(e))){if(e){msg('Edite el bloque desde el Modelo','e');return}setSpace('model')}
+  if(e&&!model.includes(e)){msg('Edite los bloques del Modelo (los de la presentación todavía no)','e');return}
+  name=name||e.b;const B=BLK[name];if(!B){msg('El bloque no existe','e');return}
+  const ins=e||{t:'ins',b:name,x:view.cx,y:view.cy,sx:1,sy:1,rot:0};const M=insM(ins);
+  const kids=B.ents.map(c=>{const x=applyM(clone(c),M);x.id=nid++;return x});
+  BEDIT={name,ins,real:!!e,kids,st:[],cur0:cur};ents=kids;sel.clear();beBar();after();
+  msg(`Editando «${name}»: ${kids.length} objeto(s). Al terminar: CERRARBLOQUE (o el botón Guardar y cerrar).`);
+}
+function beClose(saveIt){
+  if(!BEDIT)return;const {name,ins,kids}=BEDIT;
+  if(saveIt){pushUndoReal();const Mi=insInv(ins);BLK[name]={ents:kids.map(k=>{const c=applyM(clone(k),Mi);delete c.id;return c}),v:((BLK[name]||{}).v||0)+1};blkTouch(name);msg(`Bloque «${name}» actualizado (${kids.length} objeto(s)); se han actualizado todas sus inserciones (${blkUsed(name)})`)}
+  else msg('Cambios del bloque descartados');
+  BEDIT=null;ents=space==='model'?model:layouts[space].ents;sel.clear();beBar();after();
+}
+async function cBclose(){if(!BEDIT){msg('No está editando ningún bloque','e');return}const k=await gkw('¿Guardar los cambios del bloque? [Sí/No] <Sí>',['S','N'],'S');beClose(k==='S')}
+async function cBsave(){if(!BEDIT){msg('No está editando ningún bloque','e');return}const {name,ins,kids}=BEDIT;const Mi=insInv(ins);pushUndoReal();BLK[name]={ents:kids.map(k=>{const c=applyM(clone(k),Mi);delete c.id;return c}),v:((BLK[name]||{}).v||0)+1};blkTouch(name);msg(`Definición de «${name}» guardada; sigue editando`)}
+async function cChangeBase(){
+  let e=ents.find(o=>sel.has(o.id)&&o.t==='ins');if(e){sel.clear();refresh()}
+  while(!e){const r=await gpick('Designe la referencia a bloque');if(!r)return;if(r.e.t==='ins')e=r.e;else msg('Eso no es un bloque','e')}
+  const p=await gp('Precise el nuevo punto base del bloque');const Mi=insInv(e),q=ap(Mi,p[0],p[1]);
+  pushUndo();BLK[e.b].ents=BLK[e.b].ents.map(c=>applyM(c,Tm(-q[0],-q[1])));blkTouch(e.b);
+  for(const o of allEnts())if(o.t==='ins'&&o.b===e.b){const w=ap(insM(o),q[0],q[1]);o.x=w[0];o.y=w[1];delete o._bb}
+  after();msg(`Nuevo punto base de «${e.b}»; las inserciones no se han movido`);
 }
 /* ---------- sombreado ---------- */
 const PATS={SOLID:null,ANSI31:[[45,0,0,0,3.175]],ANSI32:[[45,0,0,0,9.525],[45,4.49013,0,0,9.525]],ANSI33:[[45,0,0,0,6.35],[45,4.49013,0,4.49013,6.35,3.175,-1.5875]],ANSI37:[[45,0,0,0,3.175],[135,0,0,0,3.175]],
@@ -4830,7 +4878,7 @@ cv.addEventListener('dblclick',()=>{
   if(space!=='model'){const pv=layouts[space].pv,pp=[pv.cx+(mouseS[0]-W/2)/pv.s,pv.cy-(mouseS[1]-H/2)/pv.s];
     if(act){if(!inRect(pp,vpRect(act))){deact();return}}
     else{const e=pick(mouseW);if(e&&TXTT[e.t]){sel.clear();editText(e);return}const v=layouts[space].ents.find(o=>o.t==='vp'&&inRect(pp,vpRect(o)));if(v)setAct(v);return}}
-  const e=pick(mouseW);if(e&&e.t==='ins'&&blkAtts(e.b).length){run({n:'ATREDIT',label:'Editar atributos',f:()=>cAttEdit(e)});return}if(e&&e.t==='table'){run({n:'EDITARTABLA',label:'Editar tabla',f:()=>cTableEdit(e)});return}if(e&&e.t==='hatch'){run({n:'EDITSOMB',label:'Editar sombreado',f:()=>cHatchEdit(e)});return}if(e&&e.t==='duct'){const p=mouseW.slice();run({n:'EDITCONDUCTO',label:'Editar conducto',f:()=>cDuctEdit(e,p)});return}if(e&&TXTT[e.t]){sel.clear();editText(e)}else if(e){sel.clear();for(const o of groupOf(e))sel.add(o.id);togglePal(true);draw()}});
+  const e=pick(mouseW);if(e&&e.t==='ins'&&blkAtts(e.b).length){run({n:'ATREDIT',label:'Editar atributos',f:()=>cAttEdit(e)});return}if(e&&e.t==='ins'&&!BEDIT){run({n:'EDITARBLOQUE',label:'Editar bloque',f:()=>cBedit(e)});return}if(e&&e.t==='table'){run({n:'EDITARTABLA',label:'Editar tabla',f:()=>cTableEdit(e)});return}if(e&&e.t==='hatch'){run({n:'EDITSOMB',label:'Editar sombreado',f:()=>cHatchEdit(e)});return}if(e&&e.t==='duct'){const p=mouseW.slice();run({n:'EDITCONDUCTO',label:'Editar conducto',f:()=>cDuctEdit(e,p)});return}if(e&&TXTT[e.t]){sel.clear();editText(e)}else if(e){sel.clear();for(const o of groupOf(e))sel.add(o.id);togglePal(true);draw()}});
 
 /* ---------- teclado ---------- */
 document.addEventListener('keydown',ev=>{
