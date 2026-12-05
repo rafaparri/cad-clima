@@ -302,6 +302,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'2.2.1',d:'2026-12-05',t:['RECORTA y ALARGA usan los bloques (y conductos, terminales, tablas y elipses) como aristas de corte y límites, como si fueran entidades sueltas']},
   {v:'2.2',d:'2026-12-05',t:['EMPALME y CHAFLÁN con polilíneas, rectángulos y polígonos: dos tramos contiguos, opción Polilínea (todos los vértices de una vez), tramos extremos con líneas','Opciones como AutoCAD: desHacer, Polilínea, Radio/Distancia, reCortar (Recortar/No recortar) y Múltiple']},
   {v:'2.1.2',d:'2026-12-05',t:['Cursor como en ZWCAD/AutoCAD: mano en Encuadre (y al arrastrar con la rueda), lupa ± en Zoom en tiempo real, solo la mira al designar objetos, cruz en peticiones de punto, valores y opciones']},
   {v:'2.1.1',d:'2026-12-05',t:['Botón derecho = Intro cuando hay algo escrito en la línea de comandos (alias, opciones, valores), como en ZWCAD']},
@@ -753,6 +754,8 @@ function prims(e){
   if(e.t==='pline'||e.t==='vp'||e.t==='xline')return segs(e).map(s=>({k:'s',s}));
   if(e.t==='circle')return [{k:'c',cx:e.cx,cy:e.cy,r:e.r}];
   if(e.t==='arc')return [{k:'a',cx:e.cx,cy:e.cy,r:e.r,a1:e.a1,a2:e.a2}];
+  if(e.t==='ellipse')return segs(e).map(s=>({k:'s',s}));
+  if(e.t==='ins'||e.t==='table'||e.t==='duct'||e.t==='term'){const g=comp(e),o=g.lines.map(s=>({k:'s',s:[s[0],s[1],s[2],s[3]]}));for(const f of g.fills){if(f.mask)continue;for(const r of [f,...(f.rings||[])])for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];o.push({k:'s',s:[a[0],a[1],b[0],b[1]]})}}return o}
   return [];
 }
 const onArc=(c,p)=>c.k!=='a'||nrm(Math.atan2(p[1]-c.cy,p[0]-c.cx)-c.a1)<=span(c.a1,c.a2)+1e-9;
