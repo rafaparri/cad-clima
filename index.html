@@ -304,6 +304,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'2.7',d:'2026-12-05',t:['RECTÁNGULO como AutoCAD: la segunda esquina ya no se ve afectada por Orto ni el rastreo polar (el cursor iba a saltos); opciones Chaflán, eMpalme, Grosor, Área, cotas y Rotación, que se recuerdan']},
   {v:'2.6',d:'2026-12-05',t:['Editar bloque in situ como EDITARREF de AutoCAD: Añadir al bloque y Quitar del bloque (REFSET), Guardar cambios y Descartar cambios desde la barra; referencias a objetos también sobre el resto del plano']},
   {v:'2.5.2',d:'2026-12-05',t:['Dentro de Claude, Guardar (Ctrl+S) descarga el dibujo como .cadclima.json (Claude no deja bajar .cadclima); Abrir acepta ese archivo']},
   {v:'2.5.1',d:'2026-12-05',t:['Editor de bloques: el botón «Guardar y cerrar» guarda directamente, sin preguntar']},
@@ -1115,7 +1116,7 @@ function findSnaps(sx,sy){
 function alignLines(){
   const L=[],base=effBase();
   for(const a of acq)L.push(...a.lines);
-  if(base){if(S.polar)for(let k=0;k*S.polarInc<360-1e-9;k++)L.push({p:base,a:k*S.polarInc*D2R,ray:true,k:'polar'});
+  if(base&&!(req&&req.corner)){if(S.polar)for(let k=0;k*S.polarInc<360-1e-9;k++)L.push({p:base,a:k*S.polarInc*D2R,ray:true,k:'polar'});
     if(parRef!=null)L.push({p:base,a:parRef,ray:false,k:'par'})}
   return L;
 }
@@ -1131,7 +1132,7 @@ function computePoint(){
     if(best){track={pt:best.I,lines:[best.A,best.B],label:'Intersección de rastreo'};return best.I}}
   if(near.length){near.sort((a,b)=>a.pd-b.pd);const n=near[0],nm={polar:'Polar',track:'Rastreo',ext:'Extensión',par:'Paralelo'}[n.l.k],deg=nrm(n.l.a+(n.t<0?Math.PI:0))/D2R;track={pt:n.q,lines:[n.l],label:`${nm}: ${fmt(Math.abs(n.t))} < ${fmt(deg)}°`};return n.q}
   const base=effBase();
-  if(S.ortho&&base){const p=S.snapOn?snapG(w):w.slice();if(Math.abs(p[0]-base[0])>=Math.abs(p[1]-base[1]))p[1]=base[1];else p[0]=base[0];return p}
+  if(S.ortho&&base&&!req.corner){const p=S.snapOn?snapG(w):w.slice();if(Math.abs(p[0]-base[0])>=Math.abs(p[1]-base[1]))p[1]=base[1];else p[0]=base[0];return p}
   return S.snapOn?snapG(w):w;
 }
 function refreshPt(){cands=(req&&req.kind==='pt'&&inCanvas)?findSnaps(...mouseS):[];if(candIdx>=cands.length)candIdx=0;snap=cands.length?cands[candIdx%cands.length]:null;curPt=computePoint()}
@@ -1644,9 +1645,27 @@ async function cPline(layer,lc){
   if(pts.length>=2)add(PL_(pts,closed,layer?{layer}:{}));
 }
 async function cRect(){
-  const a=await gp('Primera esquina');
-  const b=await gp('Esquina opuesta (o @ancho,alto)',{base:a,prev:c=>[PL_([a,[c[0],a[1]],c,[a[0],c[1]]],true)]});
-  add(PL_([a,[b[0],a[1]],b,[a[0],b[1]]],true));
+  const R=DEF;R.rmode=R.rmode||'';
+  const mode=()=>{const m=[];if(R.rmode==='C')m.push(`Chaflán=${fmt(R.rc1||0)} x ${fmt(R.rc2||0)}`);if(R.rmode==='F')m.push(`Empalme=${fmt(R.rf||0)}`);if(R.rw)m.push(`Grosor=${fmt(R.rw)}`);if(R.rrot)m.push(`Rotación=${fmt(R.rrot)}°`);if(m.length)msg('Modo actual del rectángulo: '+m.join('  '))};
+  mode();let a;
+  for(;;){a=await gp('Precise primer punto de esquina o [Chaflán/Elevación/eMpalme/Altura de objeto/Grosor]',{kws:['C','E','M','A','G']});
+    if(a==='C'){const d1=await gnum('Precise primera distancia de chaflán para rectángulos',R.rc1||0);const d2=await gnum('Precise segunda distancia de chaflán para rectángulos',R.rc2!=null?R.rc2:d1);R.rc1=d1;R.rc2=d2;R.rmode=d1>0||d2>0?'C':'';saveFil();mode();continue}
+    if(a==='M'){const r=await gnum('Precise radio de empalme para rectángulos',R.rf||0);R.rf=r;R.rmode=r>0?'F':'';saveFil();mode();continue}
+    if(a==='G'){const w=await gnum('Precise grosor de línea para rectángulos',R.rw||0);if(w>=0){R.rw=w;saveFil()}mode();continue}
+    if(a==='E'||a==='A'){await gnum(a==='E'?'Precise la elevación para rectángulos (CAD Clima es 2D: se ignora)':'Precise la altura de objeto para rectángulos (CAD Clima es 2D: se ignora)',0);continue}
+    break}
+  const rot=()=>(R.rrot||0)*D2R;
+  const rectPts=(p,q)=>{const r=rot(),c=Math.cos(r),s=Math.sin(r),dx=q[0]-p[0],dy=q[1]-p[1],u=dx*c+dy*s,v=-dx*s+dy*c;return [p,[p[0]+u*c,p[1]+u*s],[p[0]+u*c-v*s,p[1]+u*s+v*c],[p[0]-v*s,p[1]+v*c]]};
+  const rectLW=(p,L,W)=>{const r=rot(),c=Math.cos(r),s=Math.sin(r);return [p,[p[0]+L*c,p[1]+L*s],[p[0]+L*c-W*s,p[1]+L*s+W*c],[p[0]-W*s,p[1]+W*c]]};
+  const build=(P)=>{const e=PL_(P,true);if(R.rmode==='C'||R.rmode==='F'){const o=plCorners(e,R.rmode==='F'?'F':'C',R.rf||0,R.rc1||0,R.rc2||0)}if(R.rw)e.gw=R.rw;return e};
+  for(;;){const b=await gp('Precise otro punto de esquina o [Área/cotas/Rotación]',{base:a,corner:true,kws:['A','C','R'],prev:c=>[build(rectPts(a,c))]});
+    if(b==='R'){const v=await gp(`Precise ángulo de rotación <${fmt(R.rrot||0)}>`,{base:a,num:true,enter:true});if(Array.isArray(v))R.rrot=Math.atan2(v[1]-a[1],v[0]-a[0])/D2R;else if(typeof v==='number')R.rrot=v;saveFil();mode();continue}
+    if(b==='C'){const L=await gnum('Precise longitud de rectángulos',R.rl||1000);const W=await gnum('Precise anchura de rectángulos',R.rwid||500);if(!(L>0&&W>0))continue;R.rl=L;R.rwid=W;
+      const d=await gp('Precise otro punto de esquina (solo indica el cuadrante)',{base:a,corner:true,prev:c=>{const r0=rot(),dx=c[0]-a[0],dy=c[1]-a[1],sx=Math.sign(dx*Math.cos(r0)+dy*Math.sin(r0))||1,sy=Math.sign(-dx*Math.sin(r0)+dy*Math.cos(r0))||1;return [build(rectLW(a,sx*L,sy*W))]}});
+      const r0=rot(),dx=d[0]-a[0],dy=d[1]-a[1],sx=Math.sign(dx*Math.cos(r0)+dy*Math.sin(r0))||1,sy=Math.sign(-dx*Math.sin(r0)+dy*Math.cos(r0))||1;add(build(rectLW(a,sx*L,sy*W)));return}
+    if(b==='A'){const ar=await gnum('Precise área del rectángulo en las unidades actuales',R.rar||1e6);if(!(ar>0))continue;R.rar=ar;const k=await gkw('Calcular las cotas del rectángulo según [Longitud/Anchura] <Longitud>',['L','A'],'L');
+      const v=await gnum(k==='L'?'Precise longitud del rectángulo':'Precise anchura del rectángulo',k==='L'?(R.rl||1000):(R.rwid||500));if(!(v>0))continue;const L=k==='L'?v:ar/v,W=k==='L'?ar/v:v;add(build(rectLW(a,L,W)));return}
+    add(build(rectPts(a,b)));return}
 }
 /* distancia a un objeto para tangencias (línea infinita, círculo o arco, tramo de polilínea más cercano al punto designado) */
 function tanDist(o,pk){
@@ -2666,8 +2685,8 @@ async function cornerCmd(mode){
     if(!multi)return;
   }
 }
-try{const o=JSON.parse(localStorage.getItem('cadclima.fillet')||'null');if(o){for(const k of ['fr','c1','c2','ftrim','cl','cang','cmeth'])if(o[k]!=null)DEF[k]=o[k]}}catch(e){}
-const saveFil=()=>{try{localStorage.setItem('cadclima.fillet',JSON.stringify({fr:DEF.fr,c1:DEF.c1,c2:DEF.c2,ftrim:DEF.ftrim,cl:DEF.cl,cang:DEF.cang,cmeth:DEF.cmeth}))}catch(e){}};
+try{const o=JSON.parse(localStorage.getItem('cadclima.fillet')||'null');if(o){for(const k of ['fr','c1','c2','ftrim','cl','cang','cmeth','rmode','rc1','rc2','rf','rw','rrot','rl','rwid'])if(o[k]!=null)DEF[k]=o[k]}}catch(e){}
+const saveFil=()=>{try{localStorage.setItem('cadclima.fillet',JSON.stringify({fr:DEF.fr,c1:DEF.c1,c2:DEF.c2,ftrim:DEF.ftrim,cl:DEF.cl,cang:DEF.cang,cmeth:DEF.cmeth,rmode:DEF.rmode,rc1:DEF.rc1,rc2:DEF.rc2,rf:DEF.rf,rw:DEF.rw,rrot:DEF.rrot,rl:DEF.rl,rwid:DEF.rwid}))}catch(e){}};
 const cFillet=()=>cornerCmd('F'),cChamfer=()=>cornerCmd('C');
 
 async function cBreak(){
