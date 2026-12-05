@@ -148,9 +148,9 @@ body.lt #cmdrow{background:#fff;border-color:#b9bfc7}
 body.lt #prompt a{color:#0b64a8}
 #cmd{flex:1;height:100%;border:0;background:none;outline:none;padding:0 .3rem;text-transform:uppercase;user-select:text}
 #cmd::placeholder{color:#8d96a3;text-transform:none}
-#beBar{position:fixed;left:50%;top:.6rem;transform:translateX(-50%);z-index:9998;display:flex;align-items:center;gap:1rem;background:#3a2f14;color:#fff;border:2px solid #e0a000;border-radius:6px;padding:.6rem 1rem;box-shadow:0 8px 24px #0009;font-size:1.05rem}
-#beBar span{color:#e8dcc0;font-size:.9rem}#beBar button{white-space:nowrap}
-#updBar{position:fixed;left:50%;top:.6rem;transform:translateX(-50%);z-index:9999;display:none;align-items:center;gap:1rem;background:#2f343e;color:#fff;border:2px solid var(--acc);border-radius:6px;padding:.7rem 1rem;box-shadow:0 8px 24px #0009;font-size:1.05rem;max-width:90vw}
+#beBar{position:fixed;left:0;right:0;margin:0 auto;width:max-content;top:.6rem;z-index:9998;display:flex;align-items:center;gap:1rem;background:#3a2f14;color:#fff;border:2px solid #e0a000;border-radius:6px;padding:.6rem 1rem;box-shadow:0 8px 24px #0009;font-size:1.05rem}
+#beBar{max-width:96vw;flex-wrap:wrap;gap:.6rem}#beBar b{white-space:nowrap}#beBar span{color:#e8dcc0;font-size:.9rem;flex:0 1 auto}#beBar button{white-space:nowrap;flex:none}
+#updBar{position:fixed;left:0;right:0;margin:0 auto;width:max-content;top:.6rem;z-index:9999;display:none;align-items:center;gap:1rem;background:#2f343e;color:#fff;border:2px solid var(--acc);border-radius:6px;padding:.7rem 1rem;box-shadow:0 8px 24px #0009;font-size:1.05rem;max-width:90vw}
 #updBar button{white-space:nowrap}#updBar b{white-space:nowrap}
 #updBar span{color:#c8d0da;font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40vw}
 #acmp{position:absolute;left:2.2rem;bottom:calc(100% + 2px);min-width:22rem;background:#2f343e;border:1px solid #1f2329;box-shadow:0 6px 18px #0008;display:none}
@@ -304,6 +304,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'2.6',d:'2026-12-05',t:['Editar bloque in situ como EDITARREF de AutoCAD: Añadir al bloque y Quitar del bloque (REFSET), Guardar cambios y Descartar cambios desde la barra; referencias a objetos también sobre el resto del plano']},
   {v:'2.5.2',d:'2026-12-05',t:['Dentro de Claude, Guardar (Ctrl+S) descarga el dibujo como .cadclima.json (Claude no deja bajar .cadclima); Abrir acepta ese archivo']},
   {v:'2.5.1',d:'2026-12-05',t:['Editor de bloques: el botón «Guardar y cerrar» guarda directamente, sin preguntar']},
   {v:'2.5',d:'2026-12-05',t:['Editar bloques: EDITARBLOQUE (BE) o doble clic sobre un bloque; se edita en su sitio con el resto atenuado y al cerrar (CERRARBLOQUE / Guardar y cerrar) se actualizan todas sus inserciones; GUARDARBLOQUE y Descartar','Cambiar punto base de un bloque (CHANGEBASEPOINT) sin mover las inserciones']},
@@ -844,7 +845,9 @@ function loadStyles(o){
 let CJ={},CJT=null;
 const snapState=()=>JSON.stringify({tbsty:TBSTY,ctb:CTB,blk:BLK,cj:CJ,cjt:CJT,model,layouts,layers,ltd:LTD,lts:LTS,celt:CELT,celts:CELTS,cecol:CECOL,celw:CELW,dsty:DSTY,cds:CDS,dso:DSO,tsty:TSTY,cts:CTS,msty:MSTY,cms:CMS,cur,nid,ngid},rep);
 function pushUndoReal(){undoSt.push(snapState());if(undoSt.length>100)undoSt.shift();redoSt=[]}
-function pushUndo(){if(BEDIT){BEDIT.st.push(JSON.stringify(BEDIT.kids));BEDIT.rd=[];return}undoSt.push(snapState());if(undoSt.length>100)undoSt.shift();redoSt=[]}
+function beSnap(){return JSON.stringify({k:BEDIT.kids,m:model})}
+function beRest(s){const o=JSON.parse(s);BEDIT.kids.length=0;BEDIT.kids.push(...o.k);model.length=0;model.push(...o.m);const i=model.findIndex(e=>e.id===BEDIT.ins.id);if(i>=0)BEDIT.ins=model[i]}
+function pushUndo(){if(BEDIT){BEDIT.st.push(beSnap());BEDIT.rd=[];return}undoSt.push(snapState());if(undoSt.length>100)undoSt.shift();redoSt=[]}
 function restore(s){
   const o=JSON.parse(s);model=o.model||o.ents||[];layouts=o.layouts||[];layers=(o.layers||[]).map(l=>({lt:'CONTINUOUS',lw:0.25,plot:true,...l}));
   LTD=Object.assign(JSON.parse(JSON.stringify(LTD0)),o.ltd||{});LTS=o.lts!=null?o.lts:50;CELT=o.celt||'BYLAYER';CELTS=o.celts||1;CECOL=o.cecol!=null?o.cecol:null;CELW=o.celw!=null?o.celw:null;loadStyles(o);for(const e of model)if(COMP[e.t])delete e._bb;
@@ -854,8 +857,8 @@ function restore(s){
 function mod(){if(running){if(!running.dirty){pushUndo();running.dirty=true}}else pushUndo()}
 function add(e){mod();if(!e.id)e.id=nid++;if(!e.layer)e.layer=cur;ensureLayer(e.layer);if(!e._cl&&!e.tb&&e.t!=='vp'){if(e.lt===undefined&&CELT!=='BYLAYER')e.lt=CELT;if(e.color===undefined&&CECOL!=null)e.color=CECOL;if(e.lw===undefined&&CELW!=null)e.lw=CELW;if(e.lts===undefined&&CELTS!==1)e.lts=CELTS}ents.push(e);return e}
 function rem(e){mod();const i=ents.indexOf(e);if(i>=0)ents.splice(i,1);sel.delete(e.id);if(e===act)deact()}
-function undo(){if(BEDIT){const s=BEDIT.st.pop();if(!s){msg('Nada que deshacer en el bloque');return false}(BEDIT.rd=BEDIT.rd||[]).push(JSON.stringify(BEDIT.kids));BEDIT.kids.length=0;BEDIT.kids.push(...JSON.parse(s));msg('Deshecho');after();return true}if(!undoSt.length){msg('Nada que deshacer');return false}redoSt.push(snapState());restore(undoSt.pop());msg('Deshecho');after();return true}
-function redo(){if(BEDIT){const s=(BEDIT.rd||[]).pop();if(!s){msg('Nada que rehacer');return}BEDIT.st.push(JSON.stringify(BEDIT.kids));BEDIT.kids.length=0;BEDIT.kids.push(...JSON.parse(s));msg('Rehecho');after();return}if(!redoSt.length){msg('Nada que rehacer');return}undoSt.push(snapState());restore(redoSt.pop());msg('Rehecho');after()}
+function undo(){if(BEDIT){const s=BEDIT.st.pop();if(!s){msg('Nada que deshacer en el bloque');return false}(BEDIT.rd=BEDIT.rd||[]).push(beSnap());beRest(s);msg('Deshecho');after();return true}if(!undoSt.length){msg('Nada que deshacer');return false}redoSt.push(snapState());restore(undoSt.pop());msg('Deshecho');after();return true}
+function redo(){if(BEDIT){const s=(BEDIT.rd||[]).pop();if(!s){msg('Nada que rehacer');return}BEDIT.st.push(beSnap());beRest(s);msg('Rehecho');after();return}if(!redoSt.length){msg('Nada que rehacer');return}undoSt.push(snapState());restore(redoSt.pop());msg('Rehecho');after()}
 function save(){try{localStorage.setItem('cadclima.img',JSON.stringify(IMGS))}catch(e){}try{localStorage.setItem('cadclima.v1',snapState());localStorage.setItem('cadclima.sp',JSON.stringify(space))}catch(e){}}
 function after(){save();refresh();renderSpaces();draw()}
 
@@ -969,7 +972,7 @@ function renderEnts(c,vw,list,light,o){
     if(dash)c.setLineDash(dash);const ga=c.globalAlpha;if(e.tp)c.globalAlpha=ga*(1-e.tp/100);drawEnt(c,vw,e);c.globalAlpha=ga;if(dash)c.setLineDash([]);
   }
 }
-function renderModel(c,vw,light,ui){c.fillStyle=ui?S.bgModel:(light?'#ffffff':'#1a1e24');c.fillRect(0,0,vw.W,vw.H);if(ui&&S.grid)drawGrid(c,vw,light);if(BEDIT&&ui){c.save();c.globalAlpha=0.28;renderEnts(c,vw,BEDIT.real?model.filter(e=>e!==BEDIT.ins):model,light,{mode:'model',sel:false});c.restore();renderEnts(c,vw,BEDIT.kids,light,{mode:'model',sel:ui});return}renderEnts(c,vw,model,light,{mode:'model',sel:ui})}
+function renderModel(c,vw,light,ui){c.fillStyle=ui?S.bgModel:(light?'#ffffff':'#1a1e24');c.fillRect(0,0,vw.W,vw.H);if(ui&&S.grid)drawGrid(c,vw,light);if(BEDIT&&ui){c.save();c.globalAlpha=0.28;renderEnts(c,vw,BEDIT.real?model.filter(e=>e!==BEDIT.ins):model,light,{mode:'model',sel:ui});c.restore();renderEnts(c,vw,BEDIT.kids,light,{mode:'model',sel:ui});return}renderEnts(c,vw,model,light,{mode:'model',sel:ui})}
 function renderLayout(c,L,pv,ui){
   fieldL=L;const [pw,ph]=paperSize(L),X=x=>pv.W/2+(x-pv.cx)*pv.s,Y=y=>pv.H/2-(y-pv.cy)*pv.s;
   c.fillStyle=ui?S.bgPaper:'#ffffff';c.fillRect(0,0,pv.W,pv.H);
@@ -1085,7 +1088,7 @@ function findSnaps(sx,sy){
   const M=modesNow(),w=toW(sx,sy),tol=S.aperture/view.s*(req&&req.override?1.6:1),base=effBase(),out=[],near=[];
   if(!SNAPK.some(k=>M[k]&&k!=='ext'&&k!=='par'))return out;
   const push=(x,y,k,pr,d,dirs,free)=>{if(d==null)d=Math.hypot(x-w[0],y-w[1]);if(free||d<=tol)out.push({x,y,k,pr,d,dirs})};
-  const list=[];for(const e0 of ents){if(!vis(e0))continue;const b=bb(e0);if(w[0]<b[0]-tol||w[0]>b[2]+tol||w[1]<b[1]-tol||w[1]>b[3]+tol)continue;
+  const list=[];for(const e0 of (BEDIT?BEDIT.kids.concat(model.filter(x=>x!==BEDIT.ins)):ents)){if(!vis(e0))continue;const b=bb(e0);if(w[0]<b[0]-tol||w[0]>b[2]+tol||w[1]<b[1]-tol||w[1]>b[3]+tol)continue;
     if(e0.t==='ins'){if(M.ins)push(e0.x,e0.y,'ins',0,null,null,false);list.push(...insKids(e0).filter(k=>{const kb=bb(k);return !(w[0]<kb[0]-tol||w[0]>kb[2]+tol||w[1]<kb[1]-tol||w[1]>kb[3]+tol)}))}else list.push(e0)}
   for(const e of list){
     const ps=prims(e);let under=ps.some(q=>primDist(w,q)<=tol);
@@ -3539,6 +3542,9 @@ const CMDS=[
   ['ATREDIT','ATE ATTEDIT DDATTE EATTEDIT EDITATRINSITU ATI','Editar atributos','Bloques',()=>cAttEdit(),'Cambia los valores de los atributos de un bloque insertado (también con doble clic).'],
   ['SPLINE','SPL','Spline','Dibujo',cSpline,'Curva suave que pasa por los puntos que indique; C para cerrarla.'],
   ['EDITARBLOQUE','BE BEDIT EDITBLOQUE EDITARREF REFEDIT','Editar bloque','Bloques',()=>cBedit(),'Edita la definición de un bloque en su sitio: el resto del plano se atenúa; al cerrar se actualizan todas las inserciones.'],
+  ['REFSETAÑADIR','REFSETADD AÑADIRBLOQUE','Añadir al bloque','Bloques',cRefsetAdd,'Durante la edición de un bloque, mete objetos del plano en el bloque (REFSET Añadir).'],
+  ['REFSETQUITAR','REFSETREMOVE QUITARBLOQUE','Quitar del bloque','Bloques',cRefsetRem,'Durante la edición de un bloque, saca objetos del bloque al plano (REFSET Quitar).'],
+  ['REFSET','CONJREF','Conjunto de trabajo','Bloques',async()=>{const k=await gkw('Opción [Añadir/Quitar] <Añadir>',['A','Q'],'A');return k==='Q'?cRefsetRem():cRefsetAdd()},'Añadir o quitar objetos del bloque que se está editando.'],
   ['CERRARBLOQUE','BC BCLOSE REFCLOSE CERRARREF','Cerrar editor de bloques','Bloques',cBclose,'Termina la edición del bloque guardando o descartando los cambios.'],
   ['GUARDARBLOQUE','BS BSAVE','Guardar bloque','Bloques',cBsave,'Guarda la definición del bloque sin salir del editor.'],
   ['CHANGEBASEPOINT','CBP CAMBIARPUNTOBASE','Cambiar punto base','Bloques',cChangeBase,'Cambia el punto base de un bloque sin mover sus inserciones.'],
@@ -4224,7 +4230,8 @@ async function cWblock(){
 /* ---------- editor de bloques (edición en sitio, como EDITARREF / EDITARBLOQUE) ---------- */
 const insInv=e=>mul(Sm(1/(e.sx||1),1/(e.sy||1)),mul(Rm(-(e.rot||0)),Tm(-e.x,-e.y)));
 function beBar(){let b=$('#beBar');if(!BEDIT){if(b)b.remove();return}if(!b){b=document.createElement('div');b.id='beBar';document.body.appendChild(b)}
-  b.innerHTML=`<b>Editando el bloque «${esc(BEDIT.name)}»</b><span>Dibuje, borre o modifique como siempre. Lo demás del plano queda atenuado.</span><button class="btn pri" id="beOk">Guardar y cerrar</button><button class="btn" id="beNo">Descartar cambios</button>`;
+  b.innerHTML=`<b>Editando «${esc(BEDIT.name)}»</b><span>El resto del plano queda atenuado.</span><button class="btn" id="beAdd" title="REFSET Añadir: meter objetos del plano en el bloque">+ Añadir al bloque</button><button class="btn" id="beRem" title="REFSET Quitar: sacar objetos del bloque al plano">− Quitar del bloque</button><button class="btn pri" id="beOk">Guardar cambios</button><button class="btn" id="beNo">Descartar cambios</button>`;
+  $('#beAdd').onclick=()=>run('REFSETAÑADIR');$('#beRem').onclick=()=>run('REFSETQUITAR');
   $('#beOk').onclick=()=>{if(running)cancelReq();beClose(true)};$('#beNo').onclick=()=>{if(running)cancelReq();beClose(false)}}
 async function cBedit(pre){
   if(BEDIT){msg('Ya está editando el bloque «'+BEDIT.name+'». Ciérrelo con CERRARBLOQUE','e');return}
@@ -4241,15 +4248,21 @@ async function cBedit(pre){
   name=name||e.b;const B=BLK[name];if(!B){msg('El bloque no existe','e');return}
   const ins=e||{t:'ins',b:name,x:view.cx,y:view.cy,sx:1,sy:1,rot:0};const M=insM(ins);
   const kids=B.ents.map(c=>{const x=applyM(clone(c),M);x.id=nid++;return x});
-  BEDIT={name,ins,real:!!e,kids,st:[],cur0:cur};ents=kids;sel.clear();beBar();after();
+  BEDIT={name,ins,real:!!e,kids,st:[],cur0:cur,m0:JSON.stringify(model)};ents=kids;sel.clear();beBar();after();
   msg(`Editando «${name}»: ${kids.length} objeto(s). Al terminar: CERRARBLOQUE (o el botón Guardar y cerrar).`);
 }
 function beClose(saveIt){
   if(!BEDIT)return;const {name,ins,kids}=BEDIT;
   if(saveIt){pushUndoReal();const Mi=insInv(ins);BLK[name]={ents:kids.map(k=>{const c=applyM(clone(k),Mi);delete c.id;return c}),v:((BLK[name]||{}).v||0)+1};blkTouch(name);msg(`Bloque «${name}» actualizado (${kids.length} objeto(s)); se han actualizado todas sus inserciones (${blkUsed(name)})`)}
-  else msg('Cambios del bloque descartados');
+  else{const m=JSON.parse(BEDIT.m0);model.length=0;model.push(...m);msg('Cambios del bloque descartados')}
   BEDIT=null;ents=space==='model'?model:layouts[space].ents;sel.clear();beBar();after();
 }
+async function cRefsetAdd(){if(!BEDIT){msg('Solo durante la edición de un bloque (EDITARBLOQUE)','e');return}
+  const pool=model.filter(e=>e!==BEDIT.ins&&vis(e));ents=pool;let l;try{l=await gsel('Designe objetos del plano para AÑADIR al bloque')}finally{ents=BEDIT?BEDIT.kids:ents}
+  if(!l||!l.length)return;pushUndo();const ids=new Set(l.map(e=>e.id));for(let i=model.length-1;i>=0;i--)if(ids.has(model[i].id))model.splice(i,1);BEDIT.kids.push(...l);sel.clear();after();msg(`${l.length} objeto(s) añadido(s) al bloque`)}
+async function cRefsetRem(){if(!BEDIT){msg('Solo durante la edición de un bloque (EDITARBLOQUE)','e');return}
+  const l=await gsel('Designe objetos del bloque para QUITAR (pasan al plano)');if(!l||!l.length)return;pushUndo();const ids=new Set(l.map(e=>e.id));
+  for(let i=BEDIT.kids.length-1;i>=0;i--)if(ids.has(BEDIT.kids[i].id))BEDIT.kids.splice(i,1);for(const e of l){if(e.layer==='0'||e.layer==null)e.layer=BEDIT.ins.layer||cur;model.push(e)}sel.clear();after();msg(`${l.length} objeto(s) quitado(s) del bloque; quedan en el plano`)}
 async function cBclose(){if(!BEDIT){msg('No está editando ningún bloque','e');return}const k=await gkw('¿Guardar los cambios del bloque? [Sí/No] <Sí>',['S','N'],'S');beClose(k==='S')}
 async function cBsave(){if(!BEDIT){msg('No está editando ningún bloque','e');return}const {name,ins,kids}=BEDIT;const Mi=insInv(ins);pushUndoReal();BLK[name]={ents:kids.map(k=>{const c=applyM(clone(k),Mi);delete c.id;return c}),v:((BLK[name]||{}).v||0)+1};blkTouch(name);msg(`Definición de «${name}» guardada; sigue editando`)}
 async function cChangeBase(){
