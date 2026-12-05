@@ -302,6 +302,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'2.2',d:'2026-12-05',t:['EMPALME y CHAFLÁN con polilíneas, rectángulos y polígonos: dos tramos contiguos, opción Polilínea (todos los vértices de una vez), tramos extremos con líneas','Opciones como AutoCAD: desHacer, Polilínea, Radio/Distancia, reCortar (Recortar/No recortar) y Múltiple']},
   {v:'2.1.2',d:'2026-12-05',t:['Cursor como en ZWCAD/AutoCAD: mano en Encuadre (y al arrastrar con la rueda), lupa ± en Zoom en tiempo real, solo la mira al designar objetos, cruz en peticiones de punto, valores y opciones']},
   {v:'2.1.1',d:'2026-12-05',t:['Botón derecho = Intro cuando hay algo escrito en la línea de comandos (alias, opciones, valores), como en ZWCAD']},
   {v:'2.1',d:'2026-12-03',t:['TABLA: tabla con título y encabezado; se rellena como una hoja de cálculo o pegando desde Excel; doble clic para editar; EXPORTATABLA a CSV; ESTILOTABLA','Atributos de bloque: ATRDEF, valores al insertar, ATREDIT y doble clic; se guardan como ATTDEF/ATTRIB en el DXF y se leen de ZWCAD','SPLINE: curva suave por puntos']},
@@ -2561,43 +2562,86 @@ async function cExtend(){
     mod();delete e._bb;if(end){e.x2=e.x1+dx*best;e.y2=e.y1+dy*best}else{e.x1=e.x1+dx*best;e.y1=e.y1+dy*best}draw();
   }
 }
-function cornerPrep(a,b){
-  const I=lineX([a.e.x1,a.e.y1,a.e.x2,a.e.y2],[b.e.x1,b.e.y1,b.e.x2,b.e.y2]);if(!I)return null;
-  const side=({e,p})=>{const dx=e.x2-e.x1,dy=e.y2-e.y1,l2=dx*dx+dy*dy,tp=((p[0]-e.x1)*dx+(p[1]-e.y1)*dy)/l2,ti=((I[0]-e.x1)*dx+(I[1]-e.y1)*dy)/l2,keep=ti>tp?[e.x1,e.y1]:[e.x2,e.y2],L=dist(keep,I)||1;return {e,keepFirst:ti>tp,keep,u:[(keep[0]-I[0])/L,(keep[1]-I[1])/L],len:L}};
-  return {I,A:side(a),B:side(b)};
+/* ---------- empalme y chaflán: líneas, polilíneas y polígonos ---------- */
+function segRef(e,p){
+  if(e.t==='line')return {e,i:0,a:[e.x1,e.y1],b:[e.x2,e.y2],p};
+  const n=e.pts.length,m=e.closed?n:n-1;let bi=0,bd=Infinity;
+  for(let i=0;i<m;i++){const a=e.pts[i],b=e.pts[(i+1)%n],d=distSeg(p,a,b);if(d<bd){bd=d;bi=i}}
+  return {e,i:bi,a:e.pts[bi].slice(),b:e.pts[(bi+1)%n].slice(),p};
 }
-function setEnd(S,p){delete S.e._bb;if(S.keepFirst){S.e.x2=p[0];S.e.y2=p[1]}else{S.e.x1=p[0];S.e.y1=p[1]}}
-async function pickTwoLines(name,opt){
-  let a;for(;;){a=await gpick(`Designe la primera línea [${opt}]`,[opt[0]]);if(a===null)return null;if(typeof a==='string')return a;if(a.e.t==='line')break;msg(name+' funciona entre líneas (descomponga antes las polilíneas con X)','e')}
-  let b;for(;;){b=await gpick('Designe la segunda línea');if(!b)return null;if(b.e.t==='line'&&b.e!==a.e)break;msg('Designe otra línea','e')}
-  return [a,b];
+function distSeg(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1e-12;let t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l2;t=Math.max(0,Math.min(1,t));return Math.hypot(p[0]-a[0]-dx*t,p[1]-a[1]-dy*t)}
+function cornerPrep(A,B){
+  const I=lineX([...A.a,...A.b],[...B.a,...B.b]);if(!I)return null;
+  const side=S=>{const dx=S.b[0]-S.a[0],dy=S.b[1]-S.a[1],l2=dx*dx+dy*dy,tp=((S.p[0]-S.a[0])*dx+(S.p[1]-S.a[1])*dy)/l2,ti=((I[0]-S.a[0])*dx+(I[1]-S.a[1])*dy)/l2,keepFirst=ti>tp,keep=keepFirst?S.a:S.b,L=dist(keep,I)||1;return {...S,keepFirst,keep,u:[(keep[0]-I[0])/L,(keep[1]-I[1])/L],len:L}};
+  return {I,A:side(A),B:side(B)};
 }
-async function cFillet(){
+/* ¿qué vértice se mueve? para polilíneas solo se permite si es un extremo de una polilínea abierta */
+function movable(S){if(S.e.t==='line')return true;const n=S.e.pts.length,v=S.keepFirst?(S.i+1)%n:S.i;return !S.e.closed&&(v===0||v===n-1)}
+function setEnd(S,p){delete S.e._bb;if(S.e.t==='line'){if(S.keepFirst){S.e.x2=p[0];S.e.y2=p[1]}else{S.e.x1=p[0];S.e.y1=p[1]}return}const n=S.e.pts.length,v=S.keepFirst?(S.i+1)%n:S.i;S.e.pts[v]=[p[0],p[1]]}
+function arcPts(C,R,T1,T2){let a1=Math.atan2(T1[1]-C[1],T1[0]-C[0]),a2=Math.atan2(T2[1]-C[1],T2[0]-C[0]);let d=a2-a1;while(d>Math.PI)d-=TAU;while(d<-Math.PI)d+=TAU;const n=Math.max(2,Math.ceil(Math.abs(d)/(Math.PI/24))),o=[];for(let k=1;k<n;k++){const a=a1+d*k/n;o.push([C[0]+R*Math.cos(a),C[1]+R*Math.sin(a)])}return o}
+/* esquina en un vértice: devuelve los puntos que sustituyen al vértice, o null si no cabe */
+function cornerAt(P0,V,P2,mode,R,d1,d2,maxA,maxB){
+  const la=dist(V,P0),lb=dist(V,P2);if(la<1e-9||lb<1e-9)return null;const ua=[(P0[0]-V[0])/la,(P0[1]-V[1])/la],ub=[(P2[0]-V[0])/lb,(P2[1]-V[1])/lb];
+  const cr=ua[0]*ub[1]-ua[1]*ub[0],cs=ua[0]*ub[0]+ua[1]*ub[1];if(Math.abs(cr)<1e-9)return null;
+  if(mode==='C'){if(d1>(maxA??la)+1e-9||d2>(maxB??lb)+1e-9)return null;return [[V[0]+ua[0]*d1,V[1]+ua[1]*d1],[V[0]+ub[0]*d2,V[1]+ub[1]*d2]]}
+  const th=Math.acos(Math.max(-1,Math.min(1,cs)))/2,t=R/Math.tan(th);if(t>(maxA??la)+1e-9||t>(maxB??lb)+1e-9)return null;
+  const T1=[V[0]+ua[0]*t,V[1]+ua[1]*t],T2=[V[0]+ub[0]*t,V[1]+ub[1]*t],bx=ua[0]+ub[0],by=ua[1]+ub[1],bl=Math.hypot(bx,by)||1,dC=R/Math.sin(th),C=[V[0]+bx/bl*dC,V[1]+by/bl*dC];
+  return [T1,...arcPts(C,R,T1,T2),T2];
+}
+/* empalme/chaflán de todos los vértices de una polilínea */
+function plCorners(e,mode,R,d1,d2){
+  const P=e.pts,n=P.length,cl=e.closed;if(n<3)return 0;const out=[];let done=0,skip=0;
+  for(let k=0;k<n;k++){const end=!cl&&(k===0||k===n-1);if(end){out.push(P[k]);continue}
+    const A=P[(k-1+n)%n],B=P[(k+1)%n],r=cornerAt(A,P[k],B,mode,R,d1,d2,dist(A,P[k])/2,dist(B,P[k])/2);if(r){out.push(...r);done++}else{out.push(P[k]);if(Math.abs((A[0]-P[k][0])*(B[1]-P[k][1])-(A[1]-P[k][1])*(B[0]-P[k][0]))>1e-9)skip++}}
+  e.pts=out;delete e._bb;return {done,skip};
+}
+async function pickSeg(prompt,kws){for(;;){const r=await gpick(prompt,kws);if(r===null)return null;if(typeof r==='string')return r;if(r.e.t==='line'||r.e.t==='pline')return segRef(r.e,r.p);msg('Designe una línea o un tramo de polilínea (también polígonos y rectángulos)','e')}}
+async function cornerCmd(mode){
+  const isF=mode==='F',name=isF?'empalme':'chaflán';let multi=false;
+  const info=()=>msg(isF?`Modo = ${DEF.ftrim===false?'NO RECORTAR':'RECORTAR'}, Radio de empalme = ${fmt(DEF.fr||0)}`:`Modo = ${DEF.ftrim===false?'NO RECORTAR':'RECORTAR'}, Distancia 1 = ${fmt(DEF.c1||0)}, Distancia 2 = ${fmt(DEF.c2||0)}`);
+  info();
   for(;;){
-    msg(`Radio de empalme actual = ${fmt(DEF.fr||0)}`);
-    const r=await pickTwoLines('El empalme','Radio');if(!r)return;
-    if(r==='R'){const v=await gnum('Radio de empalme',DEF.fr||0);if(v>=0)DEF.fr=v;continue}
-    const [a,b]=r,c=cornerPrep(a,b);if(!c){msg('Las líneas son paralelas','e');return}
-    const R=DEF.fr||0;mod();
-    if(R<=1e-9){setEnd(c.A,c.I);setEnd(c.B,c.I);return}
-    const cosT=c.A.u[0]*c.B.u[0]+c.A.u[1]*c.B.u[1],th=Math.acos(Math.max(-1,Math.min(1,cosT)))/2,t=R/Math.tan(th);
-    if(t>c.A.len+1e-6||t>c.B.len+1e-6){msg('El radio es demasiado grande para esas líneas','e');return}
-    const T1=[c.I[0]+c.A.u[0]*t,c.I[1]+c.A.u[1]*t],T2=[c.I[0]+c.B.u[0]*t,c.I[1]+c.B.u[1]*t],bx=c.A.u[0]+c.B.u[0],by=c.A.u[1]+c.B.u[1],bl=Math.hypot(bx,by)||1,dC=R/Math.sin(th),C=[c.I[0]+bx/bl*dC,c.I[1]+by/bl*dC];
-    setEnd(c.A,T1);setEnd(c.B,T2);let a1=Math.atan2(T1[1]-C[1],T1[0]-C[0]),a2=Math.atan2(T2[1]-C[1],T2[0]-C[0]);if(span(a1,a2)>Math.PI)[a1,a2]=[a2,a1];
-    add({t:'arc',cx:C[0],cy:C[1],r:R,a1,a2,layer:a.e.layer});return;
+    const opt=isF?'Radio':'Distancia',kw=isF?['H','P','R','C','M']:['H','P','D','C','M'];
+    const a=await pickSeg(`Designe primer objeto o [desHacer/Polilínea/${opt}/reCortar/Múltiple]`,kw);if(a===null)return;
+    if(a==='H'){undo();continue}
+    if(a==='M'){multi=true;msg('Modo múltiple: Intro para terminar');continue}
+    if(a==='R'){const v=await gnum('Radio de empalme',DEF.fr||0);if(v>=0)DEF.fr=v;info();continue}
+    if(a==='D'){const v1=await gnum('Primera distancia de chaflán',DEF.c1||0);const v2=await gnum('Segunda distancia de chaflán',v1);DEF.c1=v1;DEF.c2=v2;info();continue}
+    if(a==='C'){const k=await gkw('Modo Recortar [Recortar/No recortar] <'+(DEF.ftrim===false?'No recortar':'Recortar')+'>',['R','N'],DEF.ftrim===false?'N':'R');DEF.ftrim=k!=='N';info();continue}
+    if(a==='P'){let e=null;while(!e){const r=await gpick('Designe polilínea 2D (también rectángulos y polígonos)');if(!r)return;if(r.e.t==='pline')e=r.e;else msg('Eso no es una polilínea','e')}
+      if(isF&&!(DEF.fr>0)){msg('Con radio 0 no hay nada que empalmar: elija antes la opción Radio','e');continue}
+      mod();const r=plCorners(e,isF?'F':'C',DEF.fr||0,DEF.c1||0,DEF.c2||0);msg(`${r.done} vértice(s) ${isF?'empalmado(s)':'achaflanado(s)'}`+(r.skip?` · ${r.skip} demasiado corto(s) para ${isF?'el radio':'las distancias'}`:''),r.done?'':'e');if(!multi)return;continue}
+    const b=await pickSeg('Designe segundo objeto');if(!b)return;if(typeof b==='string')continue;
+    const R=DEF.fr||0,d1=DEF.c1||0,d2=DEF.c2||0,trim=DEF.ftrim!==false;
+    /* dos tramos contiguos de la misma polilínea: se redondea/achaflana ese vértice */
+    if(a.e===b.e&&a.e.t==='pline'){const e=a.e,n=e.pts.length;let v=null;
+      if((a.i+1)%n===b.i&&(e.closed||a.i+1<n))v=b.i;else if((b.i+1)%n===a.i&&(e.closed||b.i+1<n))v=a.i;
+      if(v==null||(!e.closed&&(v===0||v===n-1))){msg('Designe dos tramos contiguos de la polilínea','e');if(multi)continue;return}
+      if(isF&&R<=1e-9){msg('Los dos tramos ya forman esquina (radio 0)');if(multi)continue;return}
+      const first=v===b.i?a:b,P0=e.pts[(v-1+n)%n],P2=e.pts[(v+1)%n],r=cornerAt(P0,e.pts[v],P2,isF?'F':'C',R,first===a?d1:d2,first===a?d2:d1);
+      if(!r){msg(isF?'El radio es demasiado grande para esos tramos':'Distancias demasiado grandes','e');if(multi)continue;return}
+      mod();e.pts.splice(v,1,...r);delete e._bb;if(multi)continue;return}
+    if(a.e===b.e){msg('Designe otro objeto','e');if(multi)continue;return}
+    const c=cornerPrep(a,b);if(!c){msg('Los objetos son paralelos','e');if(multi)continue;return}
+    if(trim&&(!movable(c.A)||!movable(c.B))){msg('Solo se pueden '+(isF?'empalmar':'achaflanar')+' los tramos de los extremos de una polilínea abierta con otro objeto (o dos tramos contiguos de la misma polilínea)','e');if(multi)continue;return}
+    mod();
+    if(isF){
+      if(R<=1e-9){if(trim){setEnd(c.A,c.I);setEnd(c.B,c.I)}if(multi)continue;return}
+      const cosT=c.A.u[0]*c.B.u[0]+c.A.u[1]*c.B.u[1],th=Math.acos(Math.max(-1,Math.min(1,cosT)))/2,t=R/Math.tan(th);
+      if(t>c.A.len+1e-6||t>c.B.len+1e-6){msg('El radio es demasiado grande para esos objetos','e');if(multi)continue;return}
+      const T1=[c.I[0]+c.A.u[0]*t,c.I[1]+c.A.u[1]*t],T2=[c.I[0]+c.B.u[0]*t,c.I[1]+c.B.u[1]*t],bx=c.A.u[0]+c.B.u[0],by=c.A.u[1]+c.B.u[1],bl=Math.hypot(bx,by)||1,dC=R/Math.sin(th),C=[c.I[0]+bx/bl*dC,c.I[1]+by/bl*dC];
+      if(trim){setEnd(c.A,T1);setEnd(c.B,T2)}let a1=Math.atan2(T1[1]-C[1],T1[0]-C[0]),a2=Math.atan2(T2[1]-C[1],T2[0]-C[0]);if(span(a1,a2)>Math.PI)[a1,a2]=[a2,a1];
+      add({t:'arc',cx:C[0],cy:C[1],r:R,a1,a2,layer:a.e.layer});
+    }else{
+      if(d1>c.A.len+1e-6||d2>c.B.len+1e-6){msg('Distancias demasiado grandes','e');if(multi)continue;return}
+      const P1=[c.I[0]+c.A.u[0]*d1,c.I[1]+c.A.u[1]*d1],P2=[c.I[0]+c.B.u[0]*d2,c.I[1]+c.B.u[1]*d2];if(trim){setEnd(c.A,P1);setEnd(c.B,P2)}
+      if(d1>0||d2>0)add(L_(P1,P2,{layer:a.e.layer}));
+    }
+    if(!multi)return;
   }
 }
-async function cChamfer(){
-  for(;;){
-    msg(`Distancias de chaflán: 1 = ${fmt(DEF.c1||0)}, 2 = ${fmt(DEF.c2||0)}`);
-    const r=await pickTwoLines('El chaflán','Distancia');if(!r)return;
-    if(r==='D'){const d1=await gnum('Primera distancia de chaflán',DEF.c1||0);const d2=await gnum('Segunda distancia de chaflán',d1);DEF.c1=d1;DEF.c2=d2;continue}
-    const [a,b]=r,c=cornerPrep(a,b);if(!c){msg('Las líneas son paralelas','e');return}
-    const d1=DEF.c1||0,d2=DEF.c2||0;if(d1>c.A.len||d2>c.B.len){msg('Distancias demasiado grandes','e');return}
-    mod();const P1=[c.I[0]+c.A.u[0]*d1,c.I[1]+c.A.u[1]*d1],P2=[c.I[0]+c.B.u[0]*d2,c.I[1]+c.B.u[1]*d2];setEnd(c.A,P1);setEnd(c.B,P2);
-    if(d1>0||d2>0)add(L_(P1,P2,{layer:a.e.layer}));return;
-  }
-}
+const cFillet=()=>cornerCmd('F'),cChamfer=()=>cornerCmd('C');
+
 async function cBreak(){
   const r=await gpick('Designe el objeto a partir');if(!r)return;const e=r.e;
   if(!['line','pline','circle','arc'].includes(e.t)){msg('Se parten líneas, polilíneas, arcos y círculos','e');return}
