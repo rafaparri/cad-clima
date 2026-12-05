@@ -302,6 +302,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'2.4.1',d:'2026-12-05',t:['CHAFLÁN como AutoCAD: opciones Ángulo (longitud + ángulo desde la primera línea) y mÉtodo (Distancia/Ángulo); valores recordados']},
   {v:'2.4',d:'2026-12-05',t:['Propiedades ampliadas: todas las de estilo en cotas (líneas, flechas, texto, ajuste, unidades, tolerancias) y directrices, justificación de texto múltiple, transparencia e hipervínculo por objeto, Z/normal/altura de objeto, datos del bloque, sombreado e imagen','El radio de empalme y las distancias de chaflán se recuerdan (también al cerrar la app) y se ofrecen por defecto']},
   {v:'2.3',d:'2026-12-05',t:['Paleta de Propiedades como AutoCAD: General y todas las propiedades del objeto (geometría, radio, longitud, ángulo, vértices, texto, altura, estilo, escala y rotación de bloques, atributos, patrón de sombreado, imagen…), editables y con *VARIAS* en selecciones múltiples; desplegable para filtrar por tipo','Polilíneas con grosor: ancho global, inicial y final por tramo (paleta y EDITPOL › Grosor); se dibujan, imprimen y se guardan/leen en DXF']},
   {v:'2.2.2',d:'2026-12-05',t:['Referencias a objetos más estables: en polilíneas solo se ofrecen el final y el punto medio del tramo bajo la mira (antes saltaba a vértices lejanos)','Referencias dentro de bloques: final, medio, centro, cuadrante, intersección y cercano sobre la geometría del bloque, y punto de inserción','La línea auxiliar (XLINEA) ya no atrae el cursor a su punto base']},
@@ -2610,27 +2611,30 @@ function plCorners(e,mode,R,d1,d2){
 async function pickSeg(prompt,kws){for(;;){const r=await gpick(prompt,kws);if(r===null)return null;if(typeof r==='string')return r;if(r.e.t==='line'||r.e.t==='pline')return segRef(r.e,r.p);msg('Designe una línea o un tramo de polilínea (también polígonos y rectángulos)','e')}}
 async function cornerCmd(mode){
   const isF=mode==='F',name=isF?'empalme':'chaflán';let multi=false;
-  const info=()=>msg(isF?`Modo = ${DEF.ftrim===false?'NO RECORTAR':'RECORTAR'}, Radio de empalme = ${fmt(DEF.fr||0)}`:`Modo = ${DEF.ftrim===false?'NO RECORTAR':'RECORTAR'}, Distancia 1 = ${fmt(DEF.c1||0)}, Distancia 2 = ${fmt(DEF.c2||0)}`);
+  const info=()=>msg(isF?`Modo = ${DEF.ftrim===false?'NO RECORTAR':'RECORTAR'}, Radio de empalme = ${fmt(DEF.fr||0)}`:DEF.cmeth==='A'?`Modo = ${DEF.ftrim===false?'NO RECORTAR':'RECORTAR'}, Longitud = ${fmt(DEF.cl||0)}, Ángulo = ${fmt(DEF.cang||0)}`:`Modo = ${DEF.ftrim===false?'NO RECORTAR':'RECORTAR'}, Distancia 1 = ${fmt(DEF.c1||0)}, Distancia 2 = ${fmt(DEF.c2||0)}`);
   info();
   for(;;){
-    const opt=isF?'Radio':'Distancia',kw=isF?['H','P','R','C','M']:['H','P','D','C','M'];
-    const a=await pickSeg(`Designe primer objeto o [desHacer/Polilínea/${opt}/reCortar/Múltiple]`,kw);if(a===null)return;
+    const kw=isF?['H','P','R','C','M']:['H','P','D','A','C','E','M'];
+    const a=await pickSeg(isF?'Designe primer objeto o [desHacer/Polilínea/Radio/reCortar/Múltiple]':'Designe primera línea o [desHacer/Polilínea/Distancia/Ángulo/reCortar/mÉtodo/Múltiple]',kw);if(a===null)return;
+    if(a==='A'){const L=await gnum('Precise longitud de chaflán en la primera línea',DEF.cl||0);if(!(L>=0))continue;const g=await gnum('Precise ángulo de chaflán desde la primera línea',DEF.cang||45);if(!(g>0&&g<180))continue;DEF.cl=L;DEF.cang=g;DEF.cmeth='A';saveFil();info();continue}
+    if(a==='E'){const k=await gkw(`Precise método [Distancia/Ángulo] <${DEF.cmeth==='A'?'Ángulo':'Distancia'}>`,['D','A'],DEF.cmeth==='A'?'A':'D');DEF.cmeth=k;saveFil();info();continue}
     if(a==='H'){undo();continue}
     if(a==='M'){multi=true;msg('Modo múltiple: Intro para terminar');continue}
     if(a==='R'){const v=await gnum('Precise radio de empalme',DEF.fr||0);if(v>=0){DEF.fr=v;saveFil()}info();continue}
-    if(a==='D'){const v1=await gnum('Precise primera distancia de chaflán',DEF.c1||0);if(!(v1>=0))continue;const v2=await gnum('Precise segunda distancia de chaflán',DEF.c2!=null&&DEF.c2!==DEF.c1?DEF.c2:v1);if(!(v2>=0))continue;DEF.c1=v1;DEF.c2=v2;saveFil();info();continue}
+    if(a==='D'){const v1=await gnum('Precise primera distancia de chaflán',DEF.c1||0);if(!(v1>=0))continue;const v2=await gnum('Precise segunda distancia de chaflán',DEF.c2!=null&&DEF.c2!==DEF.c1?DEF.c2:v1);if(!(v2>=0))continue;DEF.c1=v1;DEF.c2=v2;DEF.cmeth='D';saveFil();info();continue}
     if(a==='C'){const k=await gkw('Modo Recortar [Recortar/No recortar] <'+(DEF.ftrim===false?'No recortar':'Recortar')+'>',['R','N'],DEF.ftrim===false?'N':'R');DEF.ftrim=k!=='N';saveFil();info();continue}
     if(a==='P'){let e=null;while(!e){const r=await gpick('Designe polilínea 2D (también rectángulos y polígonos)');if(!r)return;if(r.e.t==='pline')e=r.e;else msg('Eso no es una polilínea','e')}
       if(isF&&!(DEF.fr>0)){msg('Con radio 0 no hay nada que empalmar: elija antes la opción Radio','e');continue}
-      mod();const r=plCorners(e,isF?'F':'C',DEF.fr||0,DEF.c1||0,DEF.c2||0);msg(`${r.done} vértice(s) ${isF?'empalmado(s)':'achaflanado(s)'}`+(r.skip?` · ${r.skip} demasiado corto(s) para ${isF?'el radio':'las distancias'}`:''),r.done?'':'e');if(!multi)return;continue}
-    const b=await pickSeg('Designe segundo objeto');if(!b)return;if(typeof b==='string')continue;
-    const R=DEF.fr||0,d1=DEF.c1||0,d2=DEF.c2||0,trim=DEF.ftrim!==false;
+      mod();const aM=!isF&&DEF.cmeth==='A';if(aM){msg('Con el método Ángulo, la opción Polilínea usa la longitud en los dos lados','e')}const r=plCorners(e,isF?'F':'C',DEF.fr||0,aM?(DEF.cl||0):(DEF.c1||0),aM?(DEF.cl||0):(DEF.c2||0));msg(`${r.done} vértice(s) ${isF?'empalmado(s)':'achaflanado(s)'}`+(r.skip?` · ${r.skip} demasiado corto(s) para ${isF?'el radio':'las distancias'}`:''),r.done?'':'e');if(!multi)return;continue}
+    const b=await pickSeg(isF?'Designe segundo objeto':'Designe segunda línea');if(!b)return;if(typeof b==='string')continue;
+    const R=DEF.fr||0,trim=DEF.ftrim!==false;let d1=DEF.c1||0,d2=DEF.c2||0;const angM=!isF&&DEF.cmeth==='A';
+    const dByAng=(ua,ub)=>{const th=Math.acos(Math.max(-1,Math.min(1,ua[0]*ub[0]+ua[1]*ub[1]))),al=(DEF.cang||45)*D2R,g=Math.PI-th-al;return g>1e-6?(DEF.cl||0)*Math.sin(al)/Math.sin(g):Infinity};
     /* dos tramos contiguos de la misma polilínea: se redondea/achaflana ese vértice */
     if(a.e===b.e&&a.e.t==='pline'){const e=a.e,n=e.pts.length;let v=null;
       if((a.i+1)%n===b.i&&(e.closed||a.i+1<n))v=b.i;else if((b.i+1)%n===a.i&&(e.closed||b.i+1<n))v=a.i;
       if(v==null||(!e.closed&&(v===0||v===n-1))){msg('Designe dos tramos contiguos de la polilínea','e');if(multi)continue;return}
       if(isF&&R<=1e-9){msg('Los dos tramos ya forman esquina (radio 0)');if(multi)continue;return}
-      const first=v===b.i?a:b,P0=e.pts[(v-1+n)%n],P2=e.pts[(v+1)%n],r=cornerAt(P0,e.pts[v],P2,isF?'F':'C',R,first===a?d1:d2,first===a?d2:d1);
+      const first=v===b.i?a:b,P0=e.pts[(v-1+n)%n],P2=e.pts[(v+1)%n];if(angM){const V=e.pts[v],la=dist(V,P0),lb=dist(V,P2),ua=[(P0[0]-V[0])/la,(P0[1]-V[1])/la],ub=[(P2[0]-V[0])/lb,(P2[1]-V[1])/lb];d1=DEF.cl||0;d2=first===a?dByAng(ua,ub):dByAng(ub,ua)}const r=cornerAt(P0,e.pts[v],P2,isF?'F':'C',R,first===a?d1:d2,first===a?d2:d1);
       if(!r){msg(isF?'El radio es demasiado grande para esos tramos':'Distancias demasiado grandes','e');if(multi)continue;return}
       mod();e.pts.splice(v,1,...r);delete e._bb;if(multi)continue;return}
     if(a.e===b.e){msg('Designe otro objeto','e');if(multi)continue;return}
@@ -2645,15 +2649,16 @@ async function cornerCmd(mode){
       if(trim){setEnd(c.A,T1);setEnd(c.B,T2)}let a1=Math.atan2(T1[1]-C[1],T1[0]-C[0]),a2=Math.atan2(T2[1]-C[1],T2[0]-C[0]);if(span(a1,a2)>Math.PI)[a1,a2]=[a2,a1];
       add({t:'arc',cx:C[0],cy:C[1],r:R,a1,a2,layer:a.e.layer});
     }else{
-      if(d1>c.A.len+1e-6||d2>c.B.len+1e-6){msg('Distancias demasiado grandes','e');if(multi)continue;return}
+      if(angM){d1=DEF.cl||0;d2=dByAng(c.A.u,c.B.u)}
+      if(d1>c.A.len+1e-6||d2>c.B.len+1e-6){msg(angM?'La longitud o el ángulo no caben en esas líneas':'Distancias demasiado grandes: deben caber en las líneas desde la esquina','e');if(multi)continue;return}
       const P1=[c.I[0]+c.A.u[0]*d1,c.I[1]+c.A.u[1]*d1],P2=[c.I[0]+c.B.u[0]*d2,c.I[1]+c.B.u[1]*d2];if(trim){setEnd(c.A,P1);setEnd(c.B,P2)}
       if(d1>0||d2>0)add(L_(P1,P2,{layer:a.e.layer}));
     }
     if(!multi)return;
   }
 }
-try{const o=JSON.parse(localStorage.getItem('cadclima.fillet')||'null');if(o){for(const k of ['fr','c1','c2','ftrim'])if(o[k]!=null)DEF[k]=o[k]}}catch(e){}
-const saveFil=()=>{try{localStorage.setItem('cadclima.fillet',JSON.stringify({fr:DEF.fr,c1:DEF.c1,c2:DEF.c2,ftrim:DEF.ftrim}))}catch(e){}};
+try{const o=JSON.parse(localStorage.getItem('cadclima.fillet')||'null');if(o){for(const k of ['fr','c1','c2','ftrim','cl','cang','cmeth'])if(o[k]!=null)DEF[k]=o[k]}}catch(e){}
+const saveFil=()=>{try{localStorage.setItem('cadclima.fillet',JSON.stringify({fr:DEF.fr,c1:DEF.c1,c2:DEF.c2,ftrim:DEF.ftrim,cl:DEF.cl,cang:DEF.cang,cmeth:DEF.cmeth}))}catch(e){}};
 const cFillet=()=>cornerCmd('F'),cChamfer=()=>cornerCmd('C');
 
 async function cBreak(){
