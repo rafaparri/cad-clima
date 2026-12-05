@@ -304,6 +304,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'2.9',d:'2026-12-05',t:['TRAZAR como AutoCAD/ZWCAD: impresora (PDF o impresora de Windows), tamaño de papel, área (presentación, extensión, pantalla, ventana), desfase y centrado, escala o ajustar al papel, orientación y boca abajo, sello de trazado','Configuraciones de página con nombre (plantillas de impresión) y «Anterior trazado»; cada presentación guarda la suya','Tablas de estilos de trazado (.ctb): monochrome, acad, Grayscale, Screening; editor de color, escala de grises, tramado, tipo y grosor de línea por color; importar .ctb de AutoCAD o ZWCAD','VISTAPRELIM: vista preliminar con zoom; ESTILOSTRAZADO: administrador de tablas']},
   {v:'2.8',d:'2026-12-05',t:['Ventanas de presentación: «Visualización bloqueada» como AutoCAD (VMULT → Bloquear/Desbloquear, o en Propiedades). Con la ventana bloqueada, la rueda y el encuadre mueven la hoja y no cambian la escala ni el encuadre del dibujo de dentro']},
   {v:'2.7.1',d:'2026-12-05',t:['Teclado español: la @ (AltGr+2) y los demás caracteres con AltGr (# \\ | [ ] { } €) se escriben en la línea de comandos aunque el cursor esté sobre el dibujo; coordenadas relativas @ en todos los comandos']},
   {v:'2.7',d:'2026-12-05',t:['RECTÁNGULO como AutoCAD: la segunda esquina ya no se ve afectada por Orto ni el rastreo polar (el cursor iba a saltos); opciones Chaflán, eMpalme, Grosor, Área, cotas y Rotación, que se recuerdan']},
@@ -846,7 +847,7 @@ function loadStyles(o){
   }
 }
 let CJ={},CJT=null;
-const snapState=()=>JSON.stringify({tbsty:TBSTY,ctb:CTB,blk:BLK,cj:CJ,cjt:CJT,model,layouts,layers,ltd:LTD,lts:LTS,celt:CELT,celts:CELTS,cecol:CECOL,celw:CELW,dsty:DSTY,cds:CDS,dso:DSO,tsty:TSTY,cts:CTS,msty:MSTY,cms:CMS,cur,nid,ngid},rep);
+const snapState=()=>JSON.stringify({tbsty:TBSTY,ctb:CTB,blk:BLK,cj:CJ,cjt:CJT,model,layouts,layers,ltd:LTD,lts:LTS,celt:CELT,celts:CELTS,cecol:CECOL,celw:CELW,dsty:DSTY,cds:CDS,dso:DSO,tsty:TSTY,cts:CTS,msty:MSTY,cms:CMS,cur,nid,ngid,mplot:MPLOT},rep);
 function pushUndoReal(){undoSt.push(snapState());if(undoSt.length>100)undoSt.shift();redoSt=[]}
 function beSnap(){return JSON.stringify({k:BEDIT.kids,m:model})}
 function beRest(s){const o=JSON.parse(s);BEDIT.kids.length=0;BEDIT.kids.push(...o.k);model.length=0;model.push(...o.m);const i=model.findIndex(e=>e.id===BEDIT.ins.id);if(i>=0)BEDIT.ins=model[i]}
@@ -854,7 +855,7 @@ function pushUndo(){if(BEDIT){BEDIT.st.push(beSnap());BEDIT.rd=[];return}undoSt.
 function restore(s){
   const o=JSON.parse(s);model=o.model||o.ents||[];layouts=o.layouts||[];layers=(o.layers||[]).map(l=>({lt:'CONTINUOUS',lw:0.25,plot:true,...l}));
   LTD=Object.assign(JSON.parse(JSON.stringify(LTD0)),o.ltd||{});LTS=o.lts!=null?o.lts:50;CELT=o.celt||'BYLAYER';CELTS=o.celts||1;CECOL=o.cecol!=null?o.cecol:null;CELW=o.celw!=null?o.celw:null;loadStyles(o);for(const e of model)if(COMP[e.t])delete e._bb;
-  TBSTY=o.tbsty||{Standard:{txt:2.5,ttxt:3.5,mg:1.2,cw:30,ttl:true,hdr:true}};CTB=TBSTY[o.ctb]?o.ctb:'Standard';BLK=o.blk||{};CJ=o.cj||{};CJT=o.cjt||null;cur=o.cur||'0';nid=o.nid||1;ngid=o.ngid||1;if(!layerOf(cur))cur=layers.length?layers[0].name:'0';
+  TBSTY=o.tbsty||{Standard:{txt:2.5,ttxt:3.5,mg:1.2,cw:30,ttl:true,hdr:true}};CTB=TBSTY[o.ctb]?o.ctb:'Standard';BLK=o.blk||{};CJ=o.cj||{};CJT=o.cjt||null;MPLOT=o.mplot||null;cur=o.cur||'0';nid=o.nid||1;ngid=o.ngid||1;if(!layerOf(cur))cur=layers.length?layers[0].name:'0';
   if(space!=='model'&&!layouts[space])space='model';act=null;ents=space==='model'?model:layouts[space].ents;sel.clear();syncView();
 }
 function mod(){if(running){if(!running.dirty){pushUndo();running.dirty=true}}else pushUndo()}
@@ -3175,13 +3176,15 @@ $('#spaces').addEventListener('dblclick',ev=>{const b=ev.target.closest('[data-s
 function pdfStr(t){let o='';for(const ch of String(t)){const c=ch.codePointAt(0);if(ch==='€')o+='\\200';else if(ch==='\\'||ch==='('||ch===')')o+='\\'+ch;else if(c<32)o+=' ';else if(c>255)o+='?';else o+=ch}return o}
 function pdfBytes(sh,opt){
   const K=72/25.4,f=n=>String(Math.round(n*1000)/1000),C=['1 J 1 j'];fieldL=sh.L||null;
-  const rgb=e=>{if(opt.mono)return '0 0 0';mctx.fillStyle='#000';mctx.fillStyle=colOf(e,true);const h=mctx.fillStyle;if(h[0]!=='#')return '0 0 0';const n=parseInt(h.slice(1),16);return [(n>>16)&255,(n>>8)&255,n&255].map(v=>f(v/255)).join(' ')};
-  const style=e=>{const c=rgb(e);C.push(c+' RG '+c+' rg',f((opt.lw?lwOf(e):0.18)*K)+' w');let d='[] 0 d';if(!NOLT[e.t]){const p=ltPat(e);if(p){const k=(e.lts||1)*K;d='['+p.map(v=>f(Math.abs(v)*k)).join(' ')+'] 0 d'}}C.push(d)};
+  const P3=a=>a.map(v=>f(v/255)).join(' ');
+  const rgb=e=>{if(opt.mono)return '0 0 0';if(opt.pst)return P3(pstColor(opt.pst,idxOf(e),colOf(e,true)));mctx.fillStyle='#000';mctx.fillStyle=colOf(e,true);const h=mctx.fillStyle;if(h[0]!=='#')return '0 0 0';const n=parseInt(h.slice(1),16);return [(n>>16)&255,(n>>8)&255,n&255].map(v=>f(v/255)).join(' ')};
+  const LK=opt.lwk||1,lwE=e=>{const s=opt.pst&&pstStyle(opt.pst,idxOf(e));return s&&s.lw!=null?s.lw:lwOf(e)},ltOff=e=>{const s=opt.pst&&pstStyle(opt.pst,idxOf(e));return !!(s&&s.lt)};
+  const style=e=>{const c=rgb(e);C.push(c+' RG '+c+' rg',f((opt.lw?lwE(e):0.18)*K*LK)+' w');let d='[] 0 d';if(!NOLT[e.t]&&!ltOff(e)){const p=ltPat(e);if(p){const k=(e.lts||1)*K;d='['+p.map(v=>f(Math.abs(v)*k)).join(' ')+'] 0 d'}}C.push(d)};
   const path=(pts,cl)=>{if(pts.length<2)return;C.push(pts.map((p,i)=>f(p[0]*K)+' '+f(p[1]*K)+(i?' l':' m')).join(' ')+(cl?' h':'')+' S')};
   const FN=[],fid=ts=>{const fam=/times|georgia|cambria/i.test(ts.font)?'T':/courier|consolas|txt\.shx/i.test(ts.font)?'C':'H',b=!!ts.bold,i=!!ts.ital;const nm=fam==='T'?'Times-'+(b&&i?'BoldItalic':b?'Bold':i?'Italic':'Roman'):(fam==='C'?'Courier':'Helvetica')+(b||i?'-'+(b?'Bold':'')+(i?'Oblique':''):'');let k=FN.indexOf(nm);if(k<0){FN.push(nm);k=FN.length-1}return 'F'+(k+1)};
-  const pc=(v,e)=>{if(opt.mono)return '0 0 0';mctx.fillStyle='#000';mctx.fillStyle=pcol(v,e,true);const h=mctx.fillStyle;if(h[0]!=='#')return '0 0 0';const n=parseInt(h.slice(1),16);return [(n>>16)&255,(n>>8)&255,n&255].map(v=>f(v/255)).join(' ')};
+  const pc=(v,e)=>{if(opt.mono)return '0 0 0';if(opt.pst){const l=layerOf(e.layer),ix=v===256?(l&&typeof l.color==='number'?l.color:7):(typeof v==='number'?Math.abs(v):7);return P3(pstColor(opt.pst,ix,pcol(v,e,true)))}mctx.fillStyle='#000';mctx.fillStyle=pcol(v,e,true);const h=mctx.fillStyle;if(h[0]!=='#')return '0 0 0';const n=parseInt(h.slice(1),16);return [(n>>16)&255,(n>>8)&255,n&255].map(v=>f(v/255)).join(' ')};
   const txt=(t,T,sc,e)=>{const str=txtOf(t),h=t.h*sc;if(!(h>0.05)||!str.trim())return;const ts=tsOf(t.st),w=textW(str,t.h,t.st)*sc,r=t.rot||0,c=Math.cos(r),sn=Math.sin(r);let ox=0,oy=0;if(t.al==='c'||t.al==='m')ox=-w/2;else if(t.al==='r')ox=-w;if(t.al==='m')oy=-h/2;const p=T(t.x,t.y),bx=p[0]+ox*c-oy*sn,by=p[1]+ox*sn+oy*c;const sx=(ts.wf||1)*(ts.bk?-1:1),sy=ts.ud?-1:1,tk=Math.tan((ts.obl||0)*D2R);const col=e&&t.c!=null?pc(t.c,e)+' rg ':'';C.push(`${col?'q '+col:''}BT /${fid(ts)} ${f(h*EM*K)} Tf ${f(c*sx)} ${f(sn*sx)} ${f(c*sx*tk-sn*sy)} ${f(sn*sx*tk+c*sy)} ${f(bx*K)} ${f(by*K)} Tm (${pdfStr(str)}) Tj ET${col?' Q':''}`)};
-  const ent=(e,T,sc)=>{if(e.tp&&vis(e)&&plots(e)){const g=100-e.tp;GS.add(g);C.push(`q /GS${g} gs`);ent0(e,T,sc);C.push('Q');return}ent0(e,T,sc)};
+  const ent=(e,T,sc)=>{if(e.tp&&opt.tr!==false&&vis(e)&&plots(e)){const g=100-e.tp;GS.add(g);C.push(`q /GS${g} gs`);ent0(e,T,sc);C.push('Q');return}ent0(e,T,sc)};
   const ent0=(e,T,sc)=>{
     if(!vis(e)||!plots(e))return;if(e.t==='vp'&&e.nob)return;style(e);
     switch(e.t){
@@ -3191,7 +3194,7 @@ function pdfBytes(sh,opt){
       case 'pline':if(plHasW(e))for(const q of plWidthPolys(e)){C.push(q.map((p,i)=>{const r=T(p[0],p[1]);return f(r[0]*K)+' '+f(r[1]*K)+(i?' l':' m')}).join(' ')+' h f')}path(e.pts.map(p=>T(p[0],p[1])),e.closed);break;
       case 'circle':case 'arc':{const sp=e.t==='circle'?TAU:span(e.a1,e.a2),a0=e.t==='circle'?0:e.a1,n=Math.min(360,Math.max(12,Math.ceil(e.r*sc*sp/0.4))),pts=[];for(let i=0;i<=n;i++){const a=a0+sp*i/n;pts.push(T(e.cx+e.r*Math.cos(a),e.cy+e.r*Math.sin(a)))}path(pts,false);break}
       case 'text':txt(e,T,sc,null);break;
-      case 'dim':case 'ldr':case 'rdim':case 'adim':case 'mtext':case 'duct':case 'term':case 'hatch':case 'ins':case 'table':{const g=comp(e),pp=fl=>[fl,...(fl.rings||[])].map(r=>r.map((p,i)=>{const q=T(p[0],p[1]);return f(q[0]*K)+' '+f(q[1]*K)+(i?' l':' m')}).join(' ')+' h').join(' '),st=o=>{const a=[];if(o.c!=null){const c=pc(o.c,e);a.push(c+' RG '+c+' rg')}if(o.lw!=null&&opt.lw)a.push(f((o.lw<0?lwOf({layer:e.layer}):o.lw)*K)+' w');if(o.lt){const n=ltName(o.lt,e);if(n)a.push('['+LTD[n].p.map(v=>f(Math.abs(v)*(e.lts||1)*K)).join(' ')+'] 0 d')}return a.length?'q '+a.join(' ')+' ':''};
+      case 'dim':case 'ldr':case 'rdim':case 'adim':case 'mtext':case 'duct':case 'term':case 'hatch':case 'ins':case 'table':{const g=comp(e),pp=fl=>[fl,...(fl.rings||[])].map(r=>r.map((p,i)=>{const q=T(p[0],p[1]);return f(q[0]*K)+' '+f(q[1]*K)+(i?' l':' m')}).join(' ')+' h').join(' '),st=o=>{const a=[];if(o.c!=null){const c=pc(o.c,e);a.push(c+' RG '+c+' rg')}if(o.lw!=null&&opt.lw){const ps=opt.pst&&o.c!=null&&pstStyle(opt.pst,o.c===256?idxOf({layer:e.layer}):Math.abs(o.c));a.push(f((ps&&ps.lw!=null?ps.lw:(o.lw<0?lwOf({layer:e.layer}):o.lw))*K*LK)+' w')}if(o.lt&&!ltOff(e)){const n=ltName(o.lt,e);if(n)a.push('['+LTD[n].p.map(v=>f(Math.abs(v)*(e.lts||1)*K)).join(' ')+'] 0 d')}return a.length?'q '+a.join(' ')+' ':''};
         for(const s of g.lines){const q=st(s);C.push(q+f(T(s[0],s[1])[0]*K)+' '+f(T(s[0],s[1])[1]*K)+' m '+f(T(s[2],s[3])[0]*K)+' '+f(T(s[2],s[3])[1]*K)+' l S'+(q?' Q':''))}
         for(const fl of g.fills)if(fl.mask)C.push('q '+(fl.bg?'1 1 1':pc(fl.c,e))+' rg '+pp(fl)+' f Q');
         for(const fl of g.fills)if(!fl.mask){const q=st(fl);C.push(q+pp(fl)+(fl.o?' S':fl.rings&&fl.rings.length?' f*':' f')+(q?' Q':''))}
@@ -3206,31 +3209,228 @@ function pdfBytes(sh,opt){
     const sx=Math.max(0,u1*W0),sw=Math.max(1,(u2-u1)*W0),sy=Math.max(0,(1-v2)*H0),sh=Math.max(1,(v2-v1)*H0),key=e.img+'|'+[sx,sy,sw,sh].map(Math.round).join(',')+'|'+imgFilter(e);if(XK[key])return XK[key];
     const sc=Math.min(1,2500/Math.max(sw,sh)),w=Math.max(1,Math.round(sw*sc)),h=Math.max(1,Math.round(sh*sc)),cn=document.createElement('canvas');cn.width=w;cn.height=h;const x=cn.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);const fl=imgFilter(e);if(fl.trim())x.filter=fl.trim();x.drawImage(im,sx,sy,sw,sh,0,0,w,h);
     const bin=atob(cn.toDataURL('image/jpeg',.88).split(',')[1]),o={n:'Im'+(XO.length+1),w,h,bin};XO.push(o);XK[key]=o;return o}
+  if(opt.psl===false)for(const e of sh.list)ent(e,(x,y)=>[x,y],1);
   for(const vp of sh.list){if(vp.t!=='vp')continue;const r=vpRect(vp),pcx=(r[0]+r[2])/2,pcy=(r[1]+r[3])/2,sc=1/vp.den,T=(x,y)=>[pcx+(x-vp.cx)*sc,pcy+(y-vp.cy)*sc];
     const vb=[vp.cx-(pcx-r[0])*vp.den,vp.cy-(pcy-r[1])*vp.den,vp.cx+(r[2]-pcx)*vp.den,vp.cy+(r[3]-pcy)*vp.den];
     C.push('q',`${f(r[0]*K)} ${f(r[1]*K)} ${f((r[2]-r[0])*K)} ${f((r[3]-r[1])*K)} re W n`);for(const e of model)if(bbOver(bb(e),vb))ent(e,T,sc);C.push('Q')}
-  for(const e of sh.list)ent(e,(x,y)=>[x,y],1);
+  if(opt.psl!==false)for(const e of sh.list)ent(e,(x,y)=>[x,y],1);
+  if(sh.M){const M=sh.M,R0=M.R;C.unshift('q',`${f(M.k)} 0 0 ${f(M.k)} ${f(M.tx*K)} ${f(M.ty*K)} cm`,`0 0 ${f((R0[2]-R0[0])*K)} ${f((R0[3]-R0[1])*K)} re W n`,`1 0 0 1 ${f(-R0[0]*K)} ${f(-R0[1]*K)} cm`);C.push('Q')}
+  if(sh.ud){C.unshift('q',`-1 0 0 -1 ${f(sh.w*K)} ${f(sh.h*K)} cm`);C.push('Q')}
+  if(sh.stamp){const fi=fid({font:'Arial'});C.push(`BT /${fi} ${f(1.8*K)} Tf 1 0 0 1 ${f(4*K)} ${f(2*K)} Tm 0.3 0.3 0.3 rg (${pdfStr(sh.stamp)}) Tj ET`)}
   const content=C.join('\n');
   const objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>',`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(sh.w*K)} ${f(sh.h*K)}] /Resources << /Font << ${(FN.length?FN:['Helvetica']).map((n,i)=>`/F${i+1} ${i+5} 0 R`).join(' ')} >>${XO.length?' /XObject << '+XO.map((x,i)=>`/${x.n} ${i+5+(FN.length||1)} 0 R`).join(' ')+' >>':''}${GS.size?' /ExtGState << '+[...GS].map(g=>`/GS${g} << /ca ${g/100} /CA ${g/100} >>`).join(' ')+' >>':''} >> /Contents 4 0 R >>`,`<< /Length ${content.length} >>\nstream\n${content}\nendstream`,...(FN.length?FN:['Helvetica']).map(n=>`<< /Type /Font /Subtype /Type1 /BaseFont /${n} /Encoding /WinAnsiEncoding >>`),...XO.map(x=>`<< /Type /XObject /Subtype /Image /Width ${x.w} /Height ${x.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${x.bin.length} >>\nstream\n${x.bin}\nendstream`)];
   let out='%PDF-1.4\n%âãÏÓ\n';const offs=[];objs.forEach((o,i)=>{offs.push(out.length);out+=`${i+1} 0 obj\n${o}\nendobj\n`});
   const xr=out.length;out+=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+offs.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objs.length+1} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF\n`;
   const b=new Uint8Array(out.length);for(let i=0;i<out.length;i++)b[i]=out.charCodeAt(i)&255;return b;
 }
-function cPlot(){
-  const inL=space!=='model',L=inL?layouts[space]:null;
-  const body=inL?(()=>{const [pw,ph]=paperSize(L);return `<p style="margin:0 0 8px">Presentación <b>${esc(L.name)}</b>: hoja ${L.paper} ${L.ori==='V'?'vertical':'horizontal'} (${pw}×${ph} mm), a escala real.</p>`})()
-    :`${paperOpts('A3','H')}<label class="pr"><span>Escala</span><select id="lpS" class="inp"><option value="0">Ajustar al papel</option>${DENS.map(d=>`<option value="${d}" ${d===50?'selected':''}>${scaleStr(d)}</option>`).join('')}</select></label><p class="tip" style="margin:6px 0 0">Imprime todo el dibujo centrado. Para planos con cajetín, use una presentación (pestaña «+» de abajo).</p>`;
-  dialog('Imprimir a PDF',`${body}<label class="chk" style="margin-top:10px"><input type="checkbox" id="plM" checked> Monocromo (todo en negro, como monochrome.ctb)</label><label class="chk" style="margin-top:8px"><input type="checkbox" id="plW" checked> Imprimir grosores de línea</label><label class="pr" style="margin-top:10px"><span>Archivo</span><input id="plN" class="inp" value="${esc(inL?L.name:'plano-clima')}"></label>`,
-  [['Cancelar'],['Crear PDF',async()=>{
-    let sh;
-    if(inL){const [pw,ph]=paperSize(L);sh={w:pw,h:ph,list:L.ents,L}}
-    else{const P={paper:$('#lpP').value,ori:$('#lpO').value},[pw,ph]=paperSize(P),m=10,b=modelExt(),wa=pw-2*m,ha=ph-2*m;let den=+$('#lpS').value;if(!den)den=Math.max((b[2]-b[0])/wa,(b[3]-b[1])/ha)/0.97;
-      sh={w:pw,h:ph,list:[{t:'vp',nob:1,layer:'0',x1:m,y1:m,x2:pw-m,y2:ph-m,cx:(b[0]+b[2])/2,cy:(b[1]+b[3])/2,den}]};
-      if((b[2]-b[0])/den>wa*1.001||(b[3]-b[1])/den>ha*1.001)msg(`Aviso: a ${scaleStr(den)} el dibujo no cabe entero en ${P.paper}; se recorta.`,'e')}
-    const n=($('#plN').value.trim()||'plano').replace(/[\\/:*?"<>|]+/g,'-').replace(/\.pdf$/i,'');
-    await saveOut(n+'.pdf',pdfBytes(sh,{mono:$('#plM').checked,lw:$('#plW').checked}));
-  },true]]);
+/* ---------- trazar como AutoCAD/ZWCAD: configuraciones de página, tablas de estilos de trazado (.ctb) ---------- */
+const PLOTDEV=[['pdf','DWG To PDF (CAD Clima) · archivo PDF vectorial'],['sys','Impresora del sistema (elegir impresora en Windows)']];
+const PSDEF=()=>({dev:'pdf',paper:'A3',ori:'H',ud:false,area:'layout',win:null,center:true,ox:0,oy:0,fit:false,num:1,den:1,lwsc:false,pst:'monochrome.ctb',useSt:true,plw:true,ptr:false,psl:true,stamp:false});
+const PSTDEF=()=>{const T={};T['acad.ctb']={d:'Colores del objeto (estándar de AutoCAD)',st:{}};
+  const all=f=>{const st={};for(let i=1;i<=255;i++)st[i]=f(i);return st};
+  T['monochrome.ctb']={d:'Todo en negro',st:all(()=>({c:'#000000'}))};
+  T['Grayscale.ctb']={d:'Colores convertidos a escala de grises',st:all(()=>({g:1}))};
+  for(const s of [25,50,75])T[`Screening ${s}%.ctb`]={d:`Colores del objeto tramados al ${s} %`,st:all(()=>({s}))};
+  return T};
+let PSTB=PSTDEF();try{const o=JSON.parse(localStorage.getItem('cadclima.pst')||'null');if(o&&typeof o==='object')Object.assign(PSTB,o)}catch(e){}
+const savePST=()=>{try{localStorage.setItem('cadclima.pst',JSON.stringify(PSTB))}catch(e){}};
+let PSETS={};try{PSETS=JSON.parse(localStorage.getItem('cadclima.psets')||'{}')||{}}catch(e){}
+const savePSETS=()=>{try{localStorage.setItem('cadclima.psets',JSON.stringify(PSETS))}catch(e){}};
+let MPLOT=null;
+const lastPlot=()=>{try{return JSON.parse(localStorage.getItem('cadclima.lastplot')||'null')}catch(e){return null}};
+function psOf(L){const b=L?L.plot:MPLOT;const o={...PSDEF(),...(b||{})};if(L&&!b){o.paper=L.paper;o.ori=L.ori;o.area='layout';o.num=1;o.den=1}if(!L&&!b){o.area='ext';o.fit=true;o.num=1;o.den=50}if(!L&&o.area==='layout')o.area='ext';if(!PSTB[o.pst])o.pst='monochrome.ctb';return o}
+const hex2=(n)=>[(n>>16)&255,(n>>8)&255,n&255];
+const css2rgb=c=>{mctx.fillStyle='#000';mctx.fillStyle=c;const h=mctx.fillStyle;if(h[0]!=='#')return [0,0,0];return hex2(parseInt(h.slice(1),16))};
+/* color de trazado según la tabla: idx = color ACI del objeto, base = color css del objeto */
+function pstColor(tb,idx,base){const s=tb&&tb.st&&tb.st[idx>=1&&idx<=255?idx:7];let [r,g,b]=s&&s.c?css2rgb(s.c):css2rgb(base);
+  if(s&&s.g){const y=Math.round(.299*r+.587*g+.114*b);r=g=b=y}if(s&&s.s!=null&&s.s<100){const k=s.s/100;[r,g,b]=[r,g,b].map(v=>Math.round(255-(255-v)*k))}return [r,g,b]}
+function pstStyle(tb,idx){return tb&&tb.st&&tb.st[idx>=1&&idx<=255?idx:7]||null}
+function idxOf(e){const l=layerOf(e.layer);const c=e.color!=null?e.color:(l?l.color:7);return typeof c==='number'?Math.abs(c):7}
+/* área de trazado (coordenadas del espacio que se traza) */
+function plotRegion(L,ps){
+  if(L&&ps.area==='layout'){const [pw,ph]=paperSize(L);return [0,0,pw,ph]}
+  if(ps.area==='win'&&ps.win)return ps.win.slice();
+  if(ps.area==='disp'){const v=L?L.pv||baseView():mview;return [v.cx-W/2/v.s,v.cy-H/2/v.s,v.cx+W/2/v.s,v.cy+H/2/v.s]}
+  if(L){let b=[Infinity,Infinity,-Infinity,-Infinity];for(const e of L.ents){if(!vis(e))continue;const q=bb(e);b=[Math.min(b[0],q[0]),Math.min(b[1],q[1]),Math.max(b[2],q[2]),Math.max(b[3],q[3])]}return isFinite(b[0])?b:[0,0,...paperSize(L)]}
+  return modelExt();
 }
+/* hoja de trazado lista para pdfBytes */
+function plotSheet(L,ps){
+  const [PW,PH]=paperSize({paper:ps.paper,ori:ps.ori}),R=plotRegion(L,ps),rw=Math.max(R[2]-R[0],1e-6),rh=Math.max(R[3]-R[1],1e-6);
+  const k=ps.fit?Math.min(PW/rw,PH/rh)*(L?1:0.98):(ps.num||1)/(ps.den||1);
+  const tx=ps.center?(PW-rw*k)/2:(+ps.ox||0),ty=ps.center?(PH-rh*k)/2:(+ps.oy||0);
+  const tb=ps.useSt?PSTB[ps.pst]:null,opt={lw:ps.plw,pst:tb,tr:ps.ptr,psl:ps.psl};
+  let sh;
+  if(L){sh={w:PW,h:PH,list:L.ents,L,M:{k,tx,ty,R},ud:ps.ud};opt.lwk=ps.lwsc?1:1/k}
+  else{const vp={t:'vp',nob:1,layer:'0',x1:tx,y1:ty,x2:tx+rw*k,y2:ty+rh*k,cx:(R[0]+R[2])/2,cy:(R[1]+R[3])/2,den:1/k};sh={w:PW,h:PH,list:[vp],ud:ps.ud}}
+  if(ps.stamp)sh.stamp=`${docName}${L?' · '+L.name:' · Modelo'} · ${new Date().toLocaleString('es-ES')} · ${ps.useSt?ps.pst:'sin estilos'} · ${ps.fit?'ajustado':'1:'+fmtS((ps.den||1)/(ps.num||1))}`;
+  return {sh,opt,k,PW,PH,R,fits:rw*k<=PW*1.001&&rh*k<=PH*1.001};
+}
+/* esquema de la hoja en el cuadro de diálogo (como la vista parcial de AutoCAD) */
+function drawPlotThumb(cv,L,ps){const x=cv.getContext('2d'),{PW,PH,R,k}=plotSheet(L,ps),cw=cv.width,chh=cv.height,s=Math.min((cw-20)/PW,(chh-20)/PH),ox=(cw-PW*s)/2,oy=(chh-PH*s)/2;
+  x.clearRect(0,0,cw,chh);x.fillStyle='#fff';x.fillRect(ox,oy,PW*s,PH*s);x.strokeStyle='#888';x.strokeRect(ox+.5,oy+.5,PW*s,PH*s);
+  const tx=ps.center?(PW-(R[2]-R[0])*k)/2:+ps.ox||0,ty=ps.center?(PH-(R[3]-R[1])*k)/2:+ps.oy||0,w=(R[2]-R[0])*k*s,h=(R[3]-R[1])*k*s;
+  x.fillStyle='#2a95d855';x.strokeStyle='#1a6fb0';x.lineWidth=1.5;x.fillRect(ox+tx*s,oy+PH*s-ty*s-h,w,h);x.strokeRect(ox+tx*s,oy+PH*s-ty*s-h,w,h);
+  if(w>PW*s+1||h>PH*s+1){x.fillStyle='#d64545';x.font='bold 12px sans-serif';x.fillText('No cabe: se recorta',ox+4,oy+14)}}
+async function plotOut(L,ps,name){
+  const P=plotSheet(L,ps);if(!P.fits)msg('Aviso: el área de trazado no cabe entera en el papel a esa escala; se recorta.','e');
+  const bytes=pdfBytes(P.sh,P.opt);
+  if(ps.dev==='sys'){try{const u=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));let f=document.getElementById('prnFrame');if(f)f.remove();f=document.createElement('iframe');f.id='prnFrame';f.style.cssText='position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';f.src=u;document.body.appendChild(f);
+      await new Promise((res,rej)=>{f.onload=res;setTimeout(()=>rej(new Error('tiempo agotado')),8000)});await new Promise(r=>setTimeout(r,600));f.contentWindow.focus();f.contentWindow.print();msg('Enviado al cuadro de impresión de Windows: elija allí la impresora, el papel y las copias.','c');return}
+    catch(e){msg('Desde aquí no se puede abrir la impresora del sistema; se descarga el PDF para que lo imprima.','e')}}
+  await saveOut(name+'.pdf',bytes);
+}
+async function plotPreview(L,ps){
+  const P=plotSheet(L,ps),bytes=pdfBytes(P.sh,P.opt);
+  let lib=null;try{lib=await loadPdfJs()}catch(e){}
+  if(!lib){let ov=document.getElementById('plPrev');if(ov)ov.remove();ov=document.createElement('div');ov.id='plPrev';ov.style.cssText='position:fixed;inset:0;z-index:9999;background:#3a3f47;display:flex;flex-direction:column';
+    ov.innerHTML=`<div style="display:flex;gap:10px;align-items:center;padding:8px 12px;background:#2b2f36;color:#fff;font-size:16px"><b>Vista preliminar</b><span style="flex:1"></span><button class="btn" id="ppClose">Cerrar</button></div><iframe style="flex:1;border:0;background:#fff"></iframe>`;document.body.appendChild(ov);
+    ov.querySelector('iframe').src=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));ov.querySelector('#ppClose').onclick=()=>ov.remove();msg('Vista preliminar abierta','c');return}
+  const doc=await lib.getDocument({data:bytes,isEvalSupported:false}).promise,pg=await doc.getPage(1),vw0=pg.getViewport({scale:1});
+  let ov=document.getElementById('plPrev');if(ov)ov.remove();ov=document.createElement('div');ov.id='plPrev';
+  ov.style.cssText='position:fixed;inset:0;z-index:9999;background:#3a3f47;display:flex;flex-direction:column';
+  ov.innerHTML=`<div style="display:flex;gap:10px;align-items:center;padding:8px 12px;background:#2b2f36;color:#fff;font-size:16px"><b>Vista preliminar</b><span style="opacity:.8">${esc(ps.paper)} ${ps.ori==='V'?'vertical':'horizontal'} · ${ps.useSt?esc(ps.pst):'sin estilos de trazado'} · rueda: zoom · arrastrar: mover</span><span style="flex:1"></span><button class="btn pri" id="ppPlot">Trazar</button><button class="btn" id="ppClose">Cerrar (Esc)</button></div><div id="ppBox" style="flex:1;overflow:hidden;position:relative;cursor:grab"><canvas id="ppCv" style="position:absolute;box-shadow:0 6px 30px #000a;background:#fff"></canvas></div>`;
+  document.body.appendChild(ov);const box=ov.querySelector('#ppBox'),cv=ov.querySelector('#ppCv');
+  const fit=Math.min((box.clientWidth-40)/vw0.width,(box.clientHeight-40)/vw0.height);let z=fit,px=0,py=0,busy=false;
+  const render=async()=>{if(busy)return;busy=true;const dpr=window.devicePixelRatio||1,v=pg.getViewport({scale:z*dpr});cv.width=v.width;cv.height=v.height;cv.style.width=v.width/dpr+'px';cv.style.height=v.height/dpr+'px';await pg.render({canvasContext:cv.getContext('2d'),viewport:v}).promise;busy=false;place()};
+  const place=()=>{cv.style.left=((box.clientWidth-vw0.width*z)/2+px)+'px';cv.style.top=((box.clientHeight-vw0.height*z)/2+py)+'px'};
+  await render();let rt=0;
+  box.onwheel=ev=>{ev.preventDefault();const k=Math.pow(1.0015,-ev.deltaY);z=Math.max(fit*.5,Math.min(fit*12,z*k));place();cv.style.width=vw0.width*z+'px';cv.style.height=vw0.height*z+'px';clearTimeout(rt);rt=setTimeout(render,180)};
+  let dr=null;box.onpointerdown=ev=>{dr=[ev.clientX-px,ev.clientY-py];box.style.cursor='grabbing'};box.onpointermove=ev=>{if(dr){px=ev.clientX-dr[0];py=ev.clientY-dr[1];place()}};box.onpointerup=()=>{dr=null;box.style.cursor='grab'};
+  const close=()=>{ov.remove();document.removeEventListener('keydown',kd,true)},kd=ev=>{if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();close()}};document.addEventListener('keydown',kd,true);
+  ov.querySelector('#ppClose').onclick=close;ov.querySelector('#ppPlot').onclick=async()=>{close();await plotOut(L,ps,(L?L.name:docName))};
+}
+const FMT2=v=>String(Math.round(v*1000)/1000).replace('.',',');
+function cPlot(st){
+  const inL=space!=='model',L=inL?layouts[space]:null;let ps=st&&st.ps?st.ps:psOf(L);const nm0=st&&st.name!=null?st.name:(inL?L.name:docName);let setName=st&&st.set||'';
+  const papers=Object.keys(PAPERS).map(k=>`<option value="${k}" ${k===ps.paper?'selected':''}>ISO ${k} (${PAPERS[k][0].toFixed(2)} x ${PAPERS[k][1].toFixed(2)} mm)</option>`).join('');
+  const areas=(inL?[['layout','Presentación']]:[]).concat([['ext','Extensión'],['disp','Pantalla'],['win','Ventana']]);
+  const scs=[['fit','Ajustar al papel'],['1:1','1:1'],...DENS.filter(d=>d>1).map(d=>['1:'+d,'1:'+d]),['2:1','2:1'],['5:1','5:1'],['10:1','10:1'],['cus','Personalizada']];
+  const curSc=ps.fit?'fit':(ps.num===1&&DENS.includes(ps.den)?'1:'+ps.den:(ps.den===1&&[2,5,10].includes(ps.num)?ps.num+':1':'cus'));
+  const opt=(a,v)=>a.map(([k,t])=>`<option value="${esc(k)}" ${String(k)===String(v)?'selected':''}>${esc(t)}</option>`).join('');
+  const sets=[['','<Ninguno>'],...(lastPlot()?[['__last','<Anterior trazado>']]:[]),...Object.keys(PSETS).map(k=>[k,k])];
+  const fs='border:1px solid var(--brd);border-radius:.2rem;padding:.35rem .6rem .55rem;margin:0 0 .6rem',lg='font-weight:600;padding:0 .3rem',row='display:flex;gap:.5rem;align-items:center;margin:.3rem 0';
+  const body=`<div style="display:grid;grid-template-columns:1.15fr 1fr;gap:0 1rem">
+  <div>
+   <fieldset style="${fs}"><legend style="${lg}">Configuración de página</legend><div style="${row}"><span style="min-width:4.5em">Nombre</span><select id="psSet" class="inp" style="flex:1">${opt(sets,setName)}</select><button type="button" class="btn" id="psAdd">Añadir…</button><button type="button" class="btn" id="psDel" title="Borrar la configuración elegida">Borrar</button></div></fieldset>
+   <fieldset style="${fs}"><legend style="${lg}">Impresora/trazador</legend><div style="${row}"><span style="min-width:4.5em">Nombre</span><select id="psDev" class="inp" style="flex:1">${opt(PLOTDEV,ps.dev)}</select></div><div class="tip" id="psDevTip" style="margin:.2rem 0 0">${ps.dev==='sys'?'Al trazar se abre el cuadro de impresión de Windows, donde se elige la impresora y las copias.':'Crea un PDF vectorial al tamaño exacto del papel.'}</div></fieldset>
+   <fieldset style="${fs}"><legend style="${lg}">Tamaño de papel</legend><div style="${row}"><select id="psPap" class="inp" style="flex:1">${papers}</select></div></fieldset>
+   <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 .6rem">
+    <fieldset style="${fs}"><legend style="${lg}">Área de trazado</legend><div style="${row}">Qué trazar:</div><div style="${row}"><select id="psArea" class="inp" style="flex:1">${opt(areas,ps.area)}</select><button type="button" class="btn" id="psWin" ${ps.area==='win'?'':'style="display:none"'}>Ventana&lt;</button></div></fieldset>
+    <fieldset style="${fs}"><legend style="${lg}">Desfase de trazado (origen en esquina)</legend><div style="${row}">X <input id="psOx" class="inp" style="width:5em" value="${FMT2(+ps.ox||0)}"> mm</div><div style="${row}">Y <input id="psOy" class="inp" style="width:5em" value="${FMT2(+ps.oy||0)}"> mm</div><label class="chk"><input type="checkbox" id="psCen" ${ps.center?'checked':''}> Centrar el trazado</label></fieldset>
+   </div>
+   <fieldset style="${fs}"><legend style="${lg}">Vista parcial</legend><div style="display:flex;gap:.8rem;align-items:center"><canvas id="psTh" width="220" height="150" style="background:#5a6170;border-radius:.2rem"></canvas><div class="tip" id="psInfo" style="margin:0"></div></div></fieldset>
+  </div>
+  <div>
+   <fieldset style="${fs}"><legend style="${lg}">Escala de trazado</legend><label class="chk"><input type="checkbox" id="psFit" ${ps.fit?'checked':''}> Ajustar al papel</label><div style="${row}">Escala <select id="psSc" class="inp" style="flex:1">${opt(scs,curSc)}</select></div><div style="${row}"><input id="psNum" class="inp" style="width:5em" value="${FMT2(ps.num||1)}"> mm = <input id="psDen" class="inp" style="width:6em" value="${FMT2(ps.den||1)}"> unidades</div><label class="chk"><input type="checkbox" id="psLws" ${ps.lwsc?'checked':''}> Ajustar grosores de línea a la escala</label></fieldset>
+   <fieldset style="${fs}"><legend style="${lg}">Tabla de estilos de trazado (asignación de plumillas)</legend><div style="${row}"><select id="psPst" class="inp" style="flex:1">${opt([['','Ninguno'],...Object.keys(PSTB).map(k=>[k,k])],ps.useSt?ps.pst:'')}</select><button type="button" class="btn" id="psEd" title="Editar colores, tramados y grosores de impresión">Editar…</button></div><div style="${row}"><button type="button" class="btn" id="psNew">Nueva…</button><button type="button" class="btn" id="psImp" title="Cargar un archivo .ctb de AutoCAD o ZWCAD">Importar .ctb…</button></div></fieldset>
+   <fieldset style="${fs}"><legend style="${lg}">Opciones de trazado</legend>
+    <label class="chk"><input type="checkbox" id="psPlw" ${ps.plw?'checked':''}> Trazar grosores de línea</label>
+    <label class="chk"><input type="checkbox" id="psPtr" ${ps.ptr?'checked':''}> Trazar transparencia</label>
+    <label class="chk"><input type="checkbox" id="psUst" ${ps.useSt?'checked':''}> Trazar con estilos de trazado</label>
+    <label class="chk"><input type="checkbox" id="psPsl" ${ps.psl?'checked':''} ${inL?'':'disabled'}> Trazar espacio papel en último lugar</label>
+    <label class="chk"><input type="checkbox" id="psStp" ${ps.stamp?'checked':''}> Activar sello de trazado (archivo, fecha y hora)</label>
+    <label class="chk"><input type="checkbox" id="psSav" checked> Guardar cambios en ${inL?'la presentación':'el Modelo'}</label></fieldset>
+   <fieldset style="${fs}"><legend style="${lg}">Orientación del dibujo</legend><label class="chk"><input type="radio" name="psOri" value="V" ${ps.ori==='V'?'checked':''}> Vertical</label><label class="chk"><input type="radio" name="psOri" value="H" ${ps.ori!=='V'?'checked':''}> Horizontal</label><label class="chk"><input type="checkbox" id="psUd" ${ps.ud?'checked':''}> Trazar boca abajo</label></fieldset>
+   <div style="${row}"><span style="min-width:4.5em">Archivo</span><input id="psName" class="inp" style="flex:1" value="${esc(nm0)}"></div>
+   <div style="${row};justify-content:flex-end"><button type="button" class="btn" id="psPrev">Vista preliminar…</button><button type="button" class="btn" id="psApply" ${inL?'':'style="display:none"'}>Aplicar a presentación</button></div>
+  </div></div>`;
+  const read=()=>{const g=id=>$('#'+id);const o={...ps};o.dev=g('psDev').value;o.paper=g('psPap').value;o.area=g('psArea').value;o.center=g('psCen').checked;o.ox=parseFloat(String(g('psOx').value).replace(',','.'))||0;o.oy=parseFloat(String(g('psOy').value).replace(',','.'))||0;
+    o.fit=g('psFit').checked;o.num=parseFloat(String(g('psNum').value).replace(',','.'))||1;o.den=parseFloat(String(g('psDen').value).replace(',','.'))||1;o.lwsc=g('psLws').checked;const p=g('psPst').value;o.useSt=g('psUst').checked&&!!p;if(p)o.pst=p;
+    o.plw=g('psPlw').checked;o.ptr=g('psPtr').checked;o.psl=g('psPsl').checked;o.stamp=g('psStp').checked;o.ori=(document.querySelector('input[name=psOri]:checked')||{}).value||'H';o.ud=g('psUd').checked;return o};
+  const keep=o=>{if(!$('#psSav')||!$('#psSav').checked)return;if(L)L.plot=o;else MPLOT=o;mod()};
+  const st2=()=>({ps:read(),name:$('#psName').value,set:$('#psSet').value});
+  const fname=()=>($('#psName').value.trim()||'plano').replace(/[\\/:*?"<>|]+/g,'-').replace(/\.pdf$/i,'');
+  dialog('Trazar - '+(inL?L.name:'Modelo'),body,[['Cancelar'],['Aceptar',async()=>{const o=read();keep(o);try{localStorage.setItem('cadclima.lastplot',JSON.stringify(o))}catch(e){}await plotOut(L,o,fname())},true]],true);
+  const upd=()=>{const o=read();$('#psWin').style.display=o.area==='win'?'':'none';$('#psSc').disabled=o.fit;$('#psNum').disabled=o.fit;$('#psDen').disabled=o.fit;for(const i of ['psOx','psOy'])$('#'+i).disabled=o.center;
+    $('#psDevTip').textContent=o.dev==='sys'?'Al trazar se abre el cuadro de impresión de Windows, donde se elige la impresora, el papel y las copias.':'Crea un PDF vectorial al tamaño exacto del papel.';
+    try{drawPlotThumb($('#psTh'),L,o);const P=plotSheet(L,o);$('#psInfo').innerHTML=`Papel ${o.paper}: ${P.PW} x ${P.PH} mm<br>Área: ${FMT2((P.R[2]-P.R[0])*P.k)} x ${FMT2((P.R[3]-P.R[1])*P.k)} mm<br>Escala: ${o.fit?'ajustada (1:'+FMT2(1/P.k)+')':'1:'+FMT2(o.den/o.num)}${P.fits?'':'<br><b style="color:var(--warn,#ff9a7a)">No cabe: se recorta</b>'}`}catch(e){}};
+  $('#dlgB').oninput=upd;$('#dlgB').onchange=upd;
+  $('#psSc').onchange=()=>{const v=$('#psSc').value;if(v==='fit'){$('#psFit').checked=true}else if(v!=='cus'){const [a,b]=v.split(':').map(Number);$('#psNum').value=FMT2(a);$('#psDen').value=FMT2(b)}upd()};
+  $('#psFit').onchange=()=>{if(!$('#psFit').checked&&$('#psSc').value==='fit')$('#psSc').value='1:1';upd()};
+  $('#psSet').onchange=()=>{const v=$('#psSet').value;const s=v==='__last'?lastPlot():PSETS[v];if(s){const o={...PSDEF(),...s};if(!inL&&o.area==='layout')o.area='ext';dlg.close();cPlot({ps:o,name:$('#psName').value,set:v})}};
+  $('#psAdd').onclick=()=>{const cur=st2();dlg.close();dialog('Añadir configuración de página',`<label class="pr"><span>Nombre</span><input id="dlgIn" class="inp" value="${esc(cur.ps.paper+' '+(cur.ps.useSt?cur.ps.pst.replace(/\.ctb$/,''):'color')+(cur.ps.fit?' ajustado':''))}"></label><p class="tip">Queda guardada como plantilla para cualquier dibujo: la puede elegir en «Configuración de página».</p>`,
+    [['Cancelar',()=>cPlot(cur)],['Aceptar',()=>{const n=$('#dlgIn').value.trim();if(n){PSETS[n]=cur.ps;savePSETS();cur.set=n;msg(`Configuración de página «${n}» guardada`,'c')}cPlot(cur)},true]])};
+  $('#psDel').onclick=()=>{const v=$('#psSet').value;if(!v||v==='__last'||!PSETS[v])return;delete PSETS[v];savePSETS();const c=st2();c.set='';dlg.close();cPlot(c)};
+  $('#psWin').onclick=async()=>{const c=st2();dlg.close();try{const a=await gp('Precise primera esquina del área a trazar');const b=await gp('Precise esquina opuesta',{base:a,corner:true,prev:q=>[PL_([a,[q[0],a[1]],q,[a[0],q[1]]],true)]});
+      let A=a,B=b;if(L&&act){/* los puntos llegan en coordenadas del modelo: pasarlos a la hoja */A=m2p(act,a);B=m2p(act,b)}c.ps.win=[Math.min(A[0],B[0]),Math.min(A[1],B[1]),Math.max(A[0],B[0]),Math.max(A[1],B[1])];c.ps.area='win'}catch(e){if(!(e instanceof Cancel))throw e}cPlot(c)};
+  $('#psEd').onclick=()=>{const c=st2();const n=$('#psPst').value||c.ps.pst;dlg.close();pstEditor(n,()=>cPlot(c))};
+  $('#psNew').onclick=()=>{const c=st2();dlg.close();dialog('Nueva tabla de estilos de trazado',`<label class="pr"><span>Nombre</span><input id="dlgIn" class="inp" value="Mi tabla.ctb"></label><label class="pr"><span>Partir de</span><select id="dlgFr" class="inp">${opt(Object.keys(PSTB).map(k=>[k,k]),c.ps.pst)}</select></label>`,
+    [['Cancelar',()=>cPlot(c)],['Crear y editar',()=>{let n=$('#dlgIn').value.trim()||'Mi tabla.ctb';if(!/\.ctb$/i.test(n))n+='.ctb';PSTB[n]=JSON.parse(JSON.stringify(PSTB[$('#dlgFr').value]||{st:{}}));PSTB[n].d='Tabla propia';savePST();c.ps.pst=n;c.ps.useSt=true;pstEditor(n,()=>cPlot(c))},true]])};
+  $('#psImp').onclick=()=>{const c=st2();const fi=document.createElement('input');fi.type='file';fi.accept='.ctb';fi.onchange=async()=>{const f=fi.files[0];if(!f)return;try{const t=await ctbImport(f);c.ps.pst=t;c.ps.useSt=true;msg(`Tabla «${t}» importada`,'c')}catch(e){msg('No se pudo leer el .ctb: '+e.message,'e')}dlg.close();cPlot(c)};fi.click()};
+  $('#psPrev').onclick=async()=>{const c=st2();dlg.close();await plotPreview(L,c.ps);const ov=document.getElementById('plPrev');if(ov){const ob=new MutationObserver(()=>{if(!document.getElementById('plPrev')){ob.disconnect()}});ob.observe(document.body,{childList:true})}};
+  $('#psApply').onclick=()=>{const o=read();if(L){pushUndo();L.plot=o;after();msg('Configuración aplicada a la presentación «'+L.name+'»','c')}};
+  upd();
+}
+/* ---------- editor de tablas de estilos de trazado ---------- */
+function pstEditor(name,back){
+  const T=PSTB[name];if(!T){msg('No existe la tabla '+name,'e');if(back)back();return}
+  const W0=JSON.parse(JSON.stringify(T));const selI=new Set([1]);let last=1;
+  const get=(i,k)=>(W0.st[i]||{})[k];
+  const sw=i=>{const c=aci(i,true);return `<div class="pse" data-i="${i}" title="Color ${i}" style="display:flex;align-items:center;gap:.35rem;padding:.12rem .3rem;cursor:pointer;border-radius:.15rem"><span style="width:1.1rem;height:1.1rem;background:${c};border:1px solid #0006;flex:none"></span><span>Color_${i}</span></div>`};
+  const lwo=[['obj','Usar grosor de línea de objeto'],...LWS.map(w=>[String(w),w.toFixed(2).replace('.',',')+' mm'])];
+  const body=`<div style="display:grid;grid-template-columns:14rem 1fr;gap:1rem">
+   <div><div class="tip" style="margin:0 0 .3rem">Estilos de trazado (Ctrl o Mayús para elegir varios)</div><div id="pseL" style="height:24rem;overflow:auto;border:1px solid var(--brd);border-radius:.2rem;padding:.2rem;background:var(--inp)">${[...Array(255)].map((_,i)=>sw(i+1)).join('')}</div>
+    <div style="display:flex;gap:.4rem;margin-top:.4rem"><button type="button" class="btn" id="pseAll">Todos</button><button type="button" class="btn" id="pseStd">Básicos 1-9</button></div></div>
+   <div><label class="pr"><span>Descripción</span><input id="pseD" class="inp" value="${esc(W0.d||'')}"></label>
+    <h2 style="margin:.6rem 0 .3rem">Propiedades</h2>
+    <label class="pr"><span>Color</span><select id="pseC" class="inp"></select></label>
+    <label class="pr"><span>Color personalizado</span><input type="color" id="pseCC" value="#000000" style="width:4rem;height:2rem"></label>
+    <label class="pr"><span>Escala de grises</span><select id="pseG" class="inp"><option value="0">Desactivada</option><option value="1">Activada</option></select></label>
+    <label class="pr"><span>Tramado (%)</span><input id="pseS" class="inp" inputmode="numeric" style="width:6em"></label>
+    <label class="pr"><span>Tipo de línea</span><select id="pseT" class="inp"><option value="obj">Usar tipo de línea de objeto</option><option value="C">Continua</option></select></label>
+    <label class="pr"><span>Grosor de línea</span><select id="pseW" class="inp">${lwo.map(([a,b])=>`<option value="${a}">${b}</option>`).join('')}</select></label>
+    <div class="tip" id="pseInfo" style="margin-top:.6rem"></div>
+    <div style="display:flex;gap:.4rem;margin-top:.6rem;flex-wrap:wrap"><button type="button" class="btn" id="pseMono">Todo a negro</button><button type="button" class="btn" id="pseObj">Todo a color de objeto</button><button type="button" class="btn" id="pseRst">Restablecer seleccionados</button></div>
+    <div class="tip" style="margin-top:.6rem">Cada color de AutoCAD (1 a 255) de los objetos se imprime con el color, el tramado y el grosor que fije aquí. «Usar … de objeto» respeta lo que tenga el objeto o su capa.</div>
+   </div></div>`;
+  dialog('Editor de tablas de estilos de trazado - '+name,body,[['Cancelar',()=>{if(back)back()}],['Guardar y cerrar',()=>{W0.d=$('#pseD').value;for(const k of Object.keys(W0.st))if(!Object.keys(W0.st[k]).length)delete W0.st[k];PSTB[name]=W0;savePST();msg(`Tabla «${name}» guardada`,'c');if(back)back()},true]],true);
+  const colOpts=()=>[['obj','Usar color de objeto'],['#000000','Negro'],['#ff0000','Rojo'],['#ffff00','Amarillo'],['#00ff00','Verde'],['#00ffff','Cian'],['#0000ff','Azul'],['#ff00ff','Magenta'],['#808080','Gris'],['#c0c0c0','Gris claro'],['cus','Personalizado…']];
+  $('#pseC').innerHTML=colOpts().map(([a,b])=>`<option value="${a}">${b}</option>`).join('');
+  const same=k=>{const v=[...selI].map(i=>get(i,k));return v.every(x=>JSON.stringify(x)===JSON.stringify(v[0]))?v[0]:'__mix'};
+  const show=()=>{for(const d of document.querySelectorAll('#pseL .pse')){const on=selI.has(+d.dataset.i);d.style.background=on?'var(--on)':'';}
+    const c=same('c'),g=same('g'),s=same('s'),t=same('lt'),w=same('lw');
+    const mixOpt=sel=>{let o=sel.querySelector('option[value="__mix"]');if(!o){o=document.createElement('option');o.value='__mix';o.textContent='*VARIOS*';sel.prepend(o)}return o};
+    const setSel=(sel,v)=>{const m=sel.querySelector('option[value="__mix"]');if(v==='__mix'){mixOpt(sel);sel.value='__mix'}else{if(m)m.remove();sel.value=v}};
+    if(c==='__mix')setSel($('#pseC'),'__mix');else if(c==null)setSel($('#pseC'),'obj');else{const known=colOpts().some(o=>o[0]===c);setSel($('#pseC'),known?c:'cus');$('#pseCC').value=c}
+    setSel($('#pseG'),g==='__mix'?'__mix':(g?'1':'0'));$('#pseS').value=s==='__mix'?'':String(s==null?100:s);$('#pseS').placeholder=s==='__mix'?'*VARIOS*':'';
+    setSel($('#pseT'),t==='__mix'?'__mix':(t?'C':'obj'));setSel($('#pseW'),w==='__mix'?'__mix':(w==null?'obj':String(w)));
+    $('#pseInfo').textContent=selI.size===1?`Color_${[...selI][0]} · lo que en el dibujo tenga el color ${[...selI][0]}`:`${selI.size} estilos elegidos`};
+  const setK=(k,v)=>{for(const i of selI){const o=W0.st[i]=W0.st[i]||{};if(v==null)delete o[k];else o[k]=v}show()};
+  $('#pseL').onclick=ev=>{const d=ev.target.closest('.pse');if(!d)return;const i=+d.dataset.i;if(ev.shiftKey){const [a,b]=[Math.min(last,i),Math.max(last,i)];for(let j=a;j<=b;j++)selI.add(j)}else if(ev.ctrlKey||ev.metaKey){if(selI.has(i)&&selI.size>1)selI.delete(i);else selI.add(i)}else{selI.clear();selI.add(i)}last=i;show()};
+  $('#pseAll').onclick=()=>{for(let i=1;i<=255;i++)selI.add(i);show()};$('#pseStd').onclick=()=>{selI.clear();for(let i=1;i<=9;i++)selI.add(i);show()};
+  $('#pseC').onchange=()=>{const v=$('#pseC').value;if(v==='__mix')return;if(v==='obj')setK('c',null);else if(v==='cus')setK('c',$('#pseCC').value);else setK('c',v)};
+  $('#pseCC').oninput=()=>{$('#pseC').value='cus';setK('c',$('#pseCC').value)};
+  $('#pseG').onchange=()=>{const v=$('#pseG').value;if(v!=='__mix')setK('g',v==='1'?1:null)};
+  $('#pseS').onchange=()=>{const v=parseInt($('#pseS').value,10);if(isFinite(v))setK('s',Math.max(0,Math.min(100,v))===100?null:Math.max(0,Math.min(100,v)))};
+  $('#pseT').onchange=()=>{const v=$('#pseT').value;if(v!=='__mix')setK('lt',v==='C'?'C':null)};
+  $('#pseW').onchange=()=>{const v=$('#pseW').value;if(v!=='__mix')setK('lw',v==='obj'?null:+v)};
+  $('#pseMono').onclick=()=>{for(let i=1;i<=255;i++){const o=W0.st[i]=W0.st[i]||{};o.c='#000000';delete o.g}show()};
+  $('#pseObj').onclick=()=>{for(let i=1;i<=255;i++){const o=W0.st[i]=W0.st[i]||{};delete o.c;delete o.g}show()};
+  $('#pseRst').onclick=()=>{for(const i of selI)delete W0.st[i];show()};
+  show();
+}
+/* importar tablas .ctb de AutoCAD / ZWCAD */
+async function ctbImport(file){
+  const buf=new Uint8Array(await file.arrayBuffer());let txt=null;
+  for(let o=40;o<Math.min(buf.length,120)&&!txt;o++){if(buf[o]!==0x78)continue;try{const ds=new DecompressionStream('deflate');const s=new Blob([buf.slice(o)]).stream().pipeThrough(ds);txt=await new Response(s).text()}catch(e){txt=null}}
+  if(!txt||!/plot_style/.test(txt))throw new Error('formato no reconocido');
+  const lwT={};const lt=txt.match(/custom_lineweight_table\s*\{([\s\S]*?)\}/);if(lt)for(const m of lt[1].matchAll(/(\d+)\s*=\s*([\d.]+)/g))lwT[+m[1]]=+m[2];
+  const st={};const ps=txt.slice(txt.indexOf('plot_style'));
+  for(const m of ps.matchAll(/\n\s*(\d+)\s*\{([\s\S]*?)\n\s*\}/g)){const n=+m[1]+1,b=m[2],g=k=>{const r=b.match(new RegExp('\\n\\s*'+k+'=([^\\r\\n]*)'));return r?r[1].trim():null};if(n<1||n>255)continue;
+    const o={};const c=g('color');if(c!=null){const u=(+c)>>>0;if(u!==0xC3FFFFFF&&(u>>>24)!==0){const rgb=u&0xFFFFFF;o.c='#'+rgb.toString(16).padStart(6,'0')}}
+    const sc=g('screen');if(sc!=null&&+sc<100)o.s=+sc;const lw=g('lineweight');if(lw!=null&&+lw!==255&&lwT[+lw]!=null)o.lw=lwT[+lw];const ln=g('linetype');if(ln!=null&&+ln===0)o.lt='C';const gs=g('grayscale');if(gs&&/TRUE/i.test(gs))o.g=1;
+    if(Object.keys(o).length)st[n]=o}
+  const dm=txt.match(/description="([^"]*)"/);let name=file.name.replace(/^.*[\\/]/,'');PSTB[name]={d:dm&&dm[1]?dm[1]:'Importada de '+name,st};savePST();return name}
+function cPstManager(){
+  const rows=Object.keys(PSTB).map(k=>`<tr><td style="padding:.25rem .5rem">${esc(k)}</td><td style="padding:.25rem .5rem" class="tip">${esc(PSTB[k].d||'')}</td><td><button type="button" class="btn" data-ed="${esc(k)}">Editar…</button></td><td>${PSTDEF()[k]?'':`<button type="button" class="btn" data-del="${esc(k)}">Borrar</button>`}</td></tr>`).join('');
+  dialog('Administrador de estilos de trazado',`<table style="width:100%;border-collapse:collapse">${rows}</table><div style="display:flex;gap:.5rem;margin-top:.6rem"><button type="button" class="btn" id="pmImp">Importar .ctb…</button><button type="button" class="btn" id="pmRst">Restablecer tablas estándar</button></div>`,[['Cerrar',null,true]],true);
+  $('#dlgB').onclick=ev=>{const e=ev.target.closest('[data-ed]'),d=ev.target.closest('[data-del]');if(e){dlg.close();pstEditor(e.dataset.ed,cPstManager)}if(d){delete PSTB[d.dataset.del];savePST();dlg.close();cPstManager()}};
+  $('#pmImp').onclick=()=>{const fi=document.createElement('input');fi.type='file';fi.accept='.ctb';fi.onchange=async()=>{try{const t=await ctbImport(fi.files[0]);msg(`Tabla «${t}» importada`,'c')}catch(e){msg('No se pudo leer el .ctb: '+e.message,'e')}dlg.close();cPstManager()};fi.click()};
+  $('#pmRst').onclick=()=>{Object.assign(PSTB,PSTDEF());savePST();dlg.close();cPstManager()};
+}
+function cPlotPreview(){const L=space!=='model'?layouts[space]:null;plotPreview(L,psOf(L))}
+
 
 /* ---------- importar PDF ---------- */
 const PDFJS='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs',PDFJSW='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
@@ -3498,7 +3698,7 @@ const PENDING=[
 ['COLECDIRECTRIZM','MLC MLEADERCOLLECT','Agrupar directrices múltiples','Anotar'],['EDITARDIRECTRIZM','MLE MLEADEREDIT','Añadir o quitar líneas de directriz','Anotar'],
 ['RESTRICGEOM','GCON GEOMCONSTRAINT','Restricciones geométricas','Paramétrico'],['RESTRICCOTA','DCON DIMCONSTRAINT','Restricciones de cota','Paramétrico'],['PARAMETROS','PAR PARAMETERS','Administrador de parámetros','Paramétrico'],
 ['BARRARESTRIC','CBAR CONSTRAINTBAR','Barra de restricciones','Paramétrico'],['PEGAESP','PA PASTESPEC','Pegado especial','Portapapeles'],
-['EXPORTAR','EXP EXPORT','Exportar a otros formatos','Archivo'],['IMPORTAR','IMP IMPORT','Importar otros formatos','Archivo'],['PREVISUALIZAR','PRE PREVIEW','Vista preliminar de impresión','Archivo'],
+['EXPORTAR','EXP EXPORT','Exportar a otros formatos','Archivo'],['IMPORTAR','IMP IMPORT','Importar otros formatos','Archivo'],
 ['ADCENTER','ADC DC','DesignCenter','Utilidades'],['PALETASHERR','TP TOOLPALETTES','Paletas de herramientas','Utilidades'],
 ['MEDIRGEOM_AREA','','',''] ];
 const PEND={};for(const [n,al,d,g] of PENDING){if(!d)continue;PEND[n]=[n,al,d,g];for(const a of al.split(' '))if(a)PEND[a]=[n,al,d,g]}
@@ -3654,7 +3854,9 @@ const CMDS=[
   ['CONFIGPAG','PAGESETUP','Config. página','Presentación',cPageSetup,'Tamaño de papel y orientación de la presentación.'],
   ['ESPACIOM','MS MSPACE','Entrar ventana','Presentación',cMs,'Entra en la ventana para encuadrar o dibujar en el Modelo.'],
   ['ESPACIOP','PS PSPACE','Salir ventana','Presentación',cPs,'Vuelve al espacio papel.'],
-  ['TRAZAR','PLOT PRINT IMPRIMIR EPDF EXPORTARPDF','Imprimir PDF','Presentación',cPlot,'Crea un PDF vectorial a escala (también Ctrl+P).'],
+  ['TRAZAR','PLOT PRINT IMPRIMIR EPDF EXPORTARPDF','Trazar','Presentación',()=>cPlot(),'Imprime o crea un PDF como AutoCAD: impresora, papel, área, escala, tabla de estilos de trazado (.ctb), grosores y configuraciones de página (también Ctrl+P).'],
+  ['VISTAPRELIM','PREVIEW PREVISUALIZAR VP','Vista preliminar','Presentación',cPlotPreview,'Muestra cómo saldrá el plano impreso con su configuración de trazado.'],
+  ['ESTILOSTRAZADO','STYLESMANAGER ADMESTILOS CTB','Estilos de trazado','Presentación',cPstManager,'Administra y edita las tablas de estilos de trazado (.ctb): color, tramado y grosor de impresión de cada color; importa .ctb de AutoCAD o ZWCAD.'],
   ['PNG','PNGOUT','Imagen PNG','Presentación',cPng,'Guarda la vista actual como imagen.'],
   ['ENCUADRE','P PAN','Encuadre','Vista',cPan,'Encuadre con el ratón (también botón central).'],
   ['REDIBUJA','R REDRAW REDIBT RA REDRAWALL','Redibujar','Vista',cRegen,'Refresca la pantalla.'],
@@ -3901,7 +4103,7 @@ const RIB={
   vista:[{t:'Navegar',cols:['ZOOM','ENCUADRE',['REDIBUJA','REGEN','LIMPIARPANTALLA']]},{t:'Ventanas',cols:['VMULT',['ESPACIOM','ESPACIOP']]},{t:'Paletas',cols:['PROPIEDADES','CAPA',['PROPIEDADESRAPIDAS','CALCURAPIDA']]},{t:'Interfaz',cols:['APARIENCIA','OPCIONES',['BOTONDERECHO','REFENT']]}],
   herram:[{t:'Consulta',cols:['DIST',['AREA','LIST','ID'],['MEDIRGEOM']]},{t:'Selección',cols:['SELECR',['SELECCSIMILAR','BUSCAR']]},{t:'Utilidades',cols:['CALCURAPIDA','COMANDOS','INSTALARAPP']}],
   admin:[{t:'Estilos',cols:[{c:'ESTILO',l:'Estilo de texto'},'ACOESTIL','ESTILDIRECTRIZM',['TIPOLIN','ESCALATL','GROSORLIN']]},{t:'Dibujo',cols:['LIMPIA','UNIDADES',['RENOMBRA','AUDIT','RECUPERA']]},{t:'Personalizar',cols:['OPCIONES','BOTONDERECHO','APARIENCIA','EDITARALIAS']}],
-  salida:[{t:'Trazar',cols:['TRAZAR','CONFIGPAG','CAJETIN']},{t:'Exportar',cols:['GUARDAR','GUARDARDXF','PNG']},{t:'Importar',cols:['ABRIR','IMPORTARPDF']}],
+  salida:[{t:'Trazar',cols:['TRAZAR',['VISTAPRELIM','ESTILOSTRAZADO','CONFIGPAG'],'CAJETIN']},{t:'Exportar',cols:['GUARDAR','GUARDARDXF','PNG']},{t:'Importar',cols:['ABRIR','IMPORTARPDF']}],
   expres:[{t:'Herramientas exprés',cols:['BORRACOTAS',['AISLAROBJETOS','OCULTAROBJETOS','FINAISLAROBJETOS'],['PEGAORIG','ORDENAOBJETOS','SELECCSIMILAR']]}],
   clima:[{t:'Conductos y redes',cols:['CONDUCTO','EDITCONDUCTO','PREDIMENSIONAR','TUBERIA','MURO']},{t:'Difusión',cols:['DIFUSOR','REJILLA']},{t:'Equipos',cols:['UI','CASSETTE','UE']}],
   pres:[{t:'Presentación',cols:['PRESENTACION','CONFIGPAG','CAJETIN']},{t:'Ventanas de presentación',cols:['VMULT',['ESPACIOM','ESPACIOP']]}]};
@@ -4569,7 +4771,7 @@ $('#rbody').addEventListener('change',ev=>{
   else{if(t.id==='rLay')cur=v;else if(t.id==='rCol')CECOL=v==='BYLAYER'?null:+v;else if(t.id==='rLt')CELT=v;else if(t.id==='rLw')CELW=v==='BYLAYER'?null:+v}
   after();if(matchMedia('(pointer:fine)').matches)inp.focus();
 });
-$('#qa').innerHTML=[['NUEVO','Nuevo (Ctrl+N)'],['ABRIR','Abrir (Ctrl+O)'],['GUARDAR','Guardar (Ctrl+S)'],['GUARDARCOMO','Guardar como (Ctrl+Mayús+S)'],['TRAZAR','Trazar (Ctrl+P)'],['TRAZAR','Vista preliminar de trazado'],['U','Deshacer (Ctrl+Z)','U'],['REHACER','Rehacer (Ctrl+Y)','REHACER'],['AYUDA','Ayuda (F1)']].map(([c,l,dd])=>`<button class="qa" data-c="${c}" title="${l}" aria-label="${l}">${ic(c)}</button>${dd?`<button class="qd" data-dd="${dd}" title="${l}: más opciones" aria-label="${l}: más opciones">▾</button>`:''}`).join('')+`<select class="wks" title="Espacio de trabajo" aria-label="Espacio de trabajo"><option>Cinta de Opciones</option></select>`;
+$('#qa').innerHTML=[['NUEVO','Nuevo (Ctrl+N)'],['ABRIR','Abrir (Ctrl+O)'],['GUARDAR','Guardar (Ctrl+S)'],['GUARDARCOMO','Guardar como (Ctrl+Mayús+S)'],['TRAZAR','Trazar (Ctrl+P)'],['VISTAPRELIM','Vista preliminar de trazado'],['U','Deshacer (Ctrl+Z)','U'],['REHACER','Rehacer (Ctrl+Y)','REHACER'],['AYUDA','Ayuda (F1)']].map(([c,l,dd])=>`<button class="qa" data-c="${c}" title="${l}" aria-label="${l}">${ic(c)}</button>${dd?`<button class="qd" data-dd="${dd}" title="${l}: más opciones" aria-label="${l}: más opciones">▾</button>`:''}`).join('')+`<select class="wks" title="Espacio de trabajo" aria-label="Espacio de trabajo"><option>Cinta de Opciones</option></select>`;
 $('#appm').innerHTML=[['NUEVO','Nuevo'],['ABRIR','Abrir CAD Clima / DWG / DXF…'],['IMPORTARPDF','Importar PDF…'],['GUARDAR','Guardar'],['GUARDARCOMO','Guardar como…'],['GUARDARDXF','Guardar como DXF…'],null,['PNG','Exportar imagen PNG'],['TRAZAR','Imprimir a PDF…'],null,['OPCIONES','Opciones…'],['APARIENCIA','Apariencia…'],['INSTALARAPP','Instalar como aplicación'],null,['AYUDA','Ayuda'],['ACERCADE','Acerca de CAD Clima 2D']].map(x=>x?`<button data-c="${x[0]}">${ic(x[0])}<span>${x[1]}</span></button>`:'<hr>').join('')+`<div style="padding:.5rem .8rem .3rem;color:var(--mute);font-size:.95rem;border-top:1px solid var(--brd);margin-top:.25rem">Versión ${APPV.v} · ${fdate(APPV.d)}</div>`;
 $('#appb').addEventListener('click',ev=>{ev.stopPropagation();$('#appm').classList.toggle('open')});
 document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('#appm,#appb'))$('#appm').classList.remove('open')});
@@ -4663,7 +4865,7 @@ let dlgSeq=0;
 function onDlgClose(isDone,cancel){const my=dlgSeq;const h=()=>setTimeout(()=>{if(isDone()){dlg.removeEventListener('close',h);return}if(my===dlgSeq&&!dlg.open){dlg.removeEventListener('close',h);cancel()}},0);dlg.addEventListener('close',h)}
 function dialog(title,body,acts,wide){
   dlgSeq++;
-  dlg.classList.toggle('wide',!!wide);$('#dlgT').textContent=title;$('#dlgB').innerHTML=body;const A=$('#dlgA');A.innerHTML='';
+  dlg.classList.toggle('wide',!!wide);$('#dlgT').textContent=title;const DB=$('#dlgB');DB.oninput=DB.onchange=DB.onclick=null;DB.innerHTML=body;const A=$('#dlgA');A.innerHTML='';
   acts.forEach(([t,fn,pri])=>{const b=document.createElement('button');b.className='btn'+(pri?' pri':'');b.textContent=t;b.onclick=async()=>{dlg.close();if(fn)await fn()};A.appendChild(b)});
   dlg.onkeydown=ev=>{if(ev.key==='Enter'&&ev.target.classList.contains('noent')){ev.preventDefault();ev.target.blur();return}if(ev.key==='Enter'&&ev.target.tagName==='INPUT'){ev.preventDefault();const p=A.querySelector('.pri');if(p)p.click()}};
   try{dlg.showModal()}catch(e){dlg.setAttribute('open','')}
