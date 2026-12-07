@@ -304,6 +304,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'3.0',d:'2026-12-07',t:['Capas por presentación: en el Administrador de capas (CAPA) de una presentación aparecen «Ocultar aquí» y «No imprimir aquí», que solo afectan a esa presentación (o a la ventana activa). Así un único Modelo completo da todos los planos','CAPINUT (inutilizar capa designando un objeto; dentro de una ventana solo la oculta en ella), CAPREUT y CAPAVENT']},
   {v:'2.9',d:'2026-12-05',t:['TRAZAR como AutoCAD/ZWCAD: impresora (PDF o impresora de Windows), tamaño de papel, área (presentación, extensión, pantalla, ventana), desfase y centrado, escala o ajustar al papel, orientación y boca abajo, sello de trazado','Configuraciones de página con nombre (plantillas de impresión) y «Anterior trazado»; cada presentación guarda la suya','Tablas de estilos de trazado (.ctb): monochrome, acad, Grayscale, Screening; editor de color, escala de grises, tramado, tipo y grosor de línea por color; importar .ctb de AutoCAD o ZWCAD','VISTAPRELIM: vista preliminar con zoom; ESTILOSTRAZADO: administrador de tablas']},
   {v:'2.8',d:'2026-12-05',t:['Ventanas de presentación: «Visualización bloqueada» como AutoCAD (VMULT → Bloquear/Desbloquear, o en Propiedades). Con la ventana bloqueada, la rueda y el encuadre mueven la hoja y no cambian la escala ni el encuadre del dibujo de dentro']},
   {v:'2.7.1',d:'2026-12-05',t:['Teclado español: la @ (AltGr+2) y los demás caracteres con AltGr (# \\ | [ ] { } €) se escriben en la línea de comandos aunque el cursor esté sobre el dibujo; coordenadas relativas @ en todos los comandos']},
@@ -827,8 +828,10 @@ const defLayers=()=>DEFL.map(([n,c,w])=>mkLayer(n,c,w));
 const layerOf=n=>layers.find(l=>l.name===n);
 function ensureLayer(n,c,o){let l=layerOf(n);if(!l){l=mkLayer(n,c,o&&o.lw,o);layers.push(l)}return l}
 let isoHide=new Set();
-function vis(e){const l=layerOf(e.layer);return (!l||l.on)&&!(isoHide.size&&isoHide.has(e.id))}
-function plots(e){const l=layerOf(e.layer);return !l||l.plot!==false}
+let CURVP=null;
+const vpNow=()=>CURVP||(act&&space!=='model'&&ents===model?act:null);
+function vis(e){const l=layerOf(e.layer);if(!((!l||l.on)&&!(isoHide.size&&isoHide.has(e.id))))return false;const V=vpNow();return !(V&&V.frz&&V.frz.length&&V.frz.includes(e.layer))}
+function plots(e){const l=layerOf(e.layer);if(l&&l.plot===false)return false;return !(CURVP&&CURVP.np&&CURVP.np.length&&CURVP.np.includes(e.layer))}
 function colOf(e,light){const l=layerOf(e.layer);return aci(e.color!=null?e.color:(l?l.color:7),light)}
 function ltPat(e){const l=layerOf(e.layer),n=e.lt||(l&&l.lt)||'CONTINUOUS',d=LTD[n];return d&&d.p.length?d.p:null}
 function lwOf(e){const l=layerOf(e.layer),w=e.lw!=null?e.lw:(l&&l.lw!=null?l.lw:0.25);return w<0?0.25:w}
@@ -986,7 +989,7 @@ function renderLayout(c,L,pv,ui){
   c.fillStyle=ui?S.bgPaper:'#ffffff';c.fillRect(0,0,pv.W,pv.H);
   if(ui){c.fillStyle='#00000045';c.fillRect(X(0)+5,Y(ph)+5,pw*pv.s,ph*pv.s)}
   c.fillStyle='#ffffff';c.fillRect(X(0),Y(ph),pw*pv.s,ph*pv.s);
-  for(const vp of L.ents){if(vp.t!=='vp')continue;const r=vpRect(vp);c.save();c.beginPath();c.rect(X(r[0]),Y(r[3]),(r[2]-r[0])*pv.s,(r[3]-r[1])*pv.s);c.clip();renderEnts(c,vpView(vp,pv),model,true,{mode:'vp',pxmm:pv.s,sel:ui&&act===vp});c.restore()}
+  for(const vp of L.ents){if(vp.t!=='vp')continue;const r=vpRect(vp);c.save();c.beginPath();c.rect(X(r[0]),Y(r[3]),(r[2]-r[0])*pv.s,(r[3]-r[1])*pv.s);c.clip();CURVP=vp;try{renderEnts(c,vpView(vp,pv),model,true,{mode:'vp',pxmm:pv.s,sel:ui&&act===vp})}finally{CURVP=null}c.restore()}
   renderEnts(c,pv,L.ents,true,{mode:'paper',pxmm:pv.s,sel:ui&&!act});
   if(ui&&act){const r=vpRect(act);c.strokeStyle='#14a3c7';c.lineWidth=3;c.strokeRect(X(r[0]),Y(r[3]),(r[2]-r[0])*pv.s,(r[3]-r[1])*pv.s)}
 }
@@ -3078,20 +3081,32 @@ async function cMatch(){
   const r=await gpick('Designe el objeto de origen');if(!r)return;const o=r.e;msg(`Origen: capa ${o.layer}`);
   for(;;){const t=await gpick('Designe objeto de destino (Intro para terminar)');if(!t)break;mod();for(const e of groupOf(t.e)){e.layer=o.layer;for(const k of ['color','lt','lts','lw']){if(o[k]==null)delete e[k];else e[k]=o[k]}}draw()}
 }
-function renameLayer(a,b){for(const e of allEnts())if(e.layer===a)e.layer=b;const l=layerOf(a);if(l)l.name=b;if(cur===a)cur=b}
+function renameLayer(a,b){for(const e of allEnts())if(e.layer===a)e.layer=b;const l=layerOf(a);if(l)l.name=b;if(cur===a)cur=b;for(const L of layouts)for(const v of L.ents)if(v.t==='vp')for(const k of ['frz','np'])if(v[k])v[k]=v[k].map(n=>n===a?b:n)}
+async function cLayFrz(){
+  const inVp=space!=='model'&&act;const l=await gsel(inVp?'Designe objetos cuyas capas se oculten solo en esta ventana':'Designe objetos cuyas capas quiera inutilizar');if(!l)return;
+  const lys=[...new Set(l.map(e=>e.layer))].filter(n=>inVp||n!==cur);if(!lys.length){msg('No se puede inutilizar la capa actual','e');return}pushUndo();
+  if(inVp){act.frz=[...new Set([...(act.frz||[]),...lys])];msg(`Ocultas en esta ventana: ${lys.join(', ')}`)}else{for(const n of lys){const L=layerOf(n);if(L)L.on=false}msg(`Capas inutilizadas: ${lys.join(', ')}`)}
+  sel.clear();after()}
+function cLayThw(){pushUndo();if(space!=='model'&&act){const k=(act.frz||[]).length;delete act.frz;msg(k?`${k} capa(s) vuelven a verse en esta ventana`:'Esta ventana no tenía capas ocultas')}else if(space!=='model'){const L=layouts[space];let k=0;for(const v of L.ents)if(v.t==='vp'&&v.frz){k+=v.frz.length;delete v.frz}msg(k?`Capas reutilizadas en las ventanas de «${L.name}»`:'Las ventanas de esta presentación no tenían capas ocultas')}else{for(const l of layers)l.on=true;msg('Todas las capas visibles')}after()}
+function cVpLayer(){if(space==='model'){msg('Vaya a una presentación (pestañas de abajo) para elegir sus capas; en Modelo se abre el administrador normal.','c')}cLayMgr()}
 const colOpts=v=>{const o=COLS.some(c=>c[0]===v)?COLS:COLS.concat([[v,'Color '+v]]);return o.map(c=>`<option value="${c[0]}" ${c[0]===v?'selected':''}>${c[1]}</option>`).join('')};
 const ltOpts=(v,byl)=>(byl?[['BYLAYER','PorCapa']]:[]).concat(Object.keys(LTD).map(n=>[n,n])).map(([a,b])=>`<option value="${esc(a)}" ${a===v?'selected':''}>${esc(b)}</option>`).join('');
 const lwOpts=(v,byl)=>(byl?[['BYLAYER','PorCapa']]:[]).concat(LWS.map(w=>[String(w),w.toFixed(2)+' mm'])).map(([a,b])=>`<option value="${a}" ${String(a)===String(v)?'selected':''}>${b}</option>`).join('');
 function cLayMgr(){
   let pushed=false;const pu=()=>{if(!pushed){pushUndo();pushed=true}};
   const used=new Set(allEnts().map(e=>e.layer));
-  const rows=()=>layers.map((l,i)=>`<tr data-i="${i}"><td><input type="radio" name="lmcur" ${l.name===cur?'checked':''} aria-label="Actual"></td><td><input class="inp lmn noent" value="${esc(l.name)}" ${l.name==='0'?'disabled':''} style="min-width:9em"></td><td><input type="checkbox" class="lmon" ${l.on?'checked':''} aria-label="Visible"></td><td><input type="checkbox" class="lmpl" ${l.plot!==false?'checked':''} aria-label="Imprimir"></td><td><select class="inp lmc">${colOpts(l.color)}</select></td><td><select class="inp lmlt">${ltOpts(l.lt||'CONTINUOUS')}</select></td><td><select class="inp lmlw">${lwOpts(l.lw!=null?l.lw:0.25)}</select></td><td>${l.name!=='0'&&l.name!==cur&&!used.has(l.name)?'<button class="btn dan lmdel" type="button">Borrar</button>':''}</td></tr>`).join('');
-  dialog('Administrador de capas',`<div class="scroll"><table class="lmt"><thead><tr><th>Actual</th><th>Nombre</th><th>Ver</th><th>Imprimir</th><th>Color</th><th>Tipo de línea</th><th>Grosor</th><th></th></tr></thead><tbody id="lmb">${rows()}</tbody></table></div><div class="row" style="margin-top:10px"><button class="btn" id="lmNew" type="button">Nueva capa</button></div><p class="tip" style="margin:10px 0 0">Solo se pueden borrar capas vacías. Las capas sin «Imprimir» se ven en pantalla pero no salen en el PDF.</p>`,[['Cerrar',null,true]],true);
-  const tb=$('#lmb'),rer=()=>{tb.innerHTML=rows();after()};
+  const LO=space!=='model'?layouts[space]:null,VPS=LO?(act?[act]:LO.ents.filter(e=>e.t==='vp')):[];
+  const vst=(k,n)=>{const c=VPS.filter(v=>v[k]&&v[k].includes(n)).length;return c===0?'':c===VPS.length?'checked':'data-mix="1"'};
+  const vset=(k,n,on)=>{for(const v of VPS){const a=new Set(v[k]||[]);if(on)a.add(n);else a.delete(n);if(a.size)v[k]=[...a];else delete v[k]}};
+  const VC=VPS.length?`<td title="Ocultar en ${act?'la ventana activa':'esta presentación'}"><input type="checkbox" class="lmvf" VF aria-label="Ocultar en la presentación"></td><td title="No imprimir en ${act?'la ventana activa':'esta presentación'}"><input type="checkbox" class="lmvp" VP aria-label="No imprimir en la presentación"></td>`:'';
+  const rows=()=>layers.map((l,i)=>`<tr data-i="${i}"><td><input type="radio" name="lmcur" ${l.name===cur?'checked':''} aria-label="Actual"></td><td><input class="inp lmn noent" value="${esc(l.name)}" ${l.name==='0'?'disabled':''} style="min-width:9em"></td><td><input type="checkbox" class="lmon" ${l.on?'checked':''} aria-label="Visible"></td><td><input type="checkbox" class="lmpl" ${l.plot!==false?'checked':''} aria-label="Imprimir"></td>${VC.replace('VF',vst('frz',l.name)).replace('VP',vst('np',l.name))}<td><select class="inp lmc">${colOpts(l.color)}</select></td><td><select class="inp lmlt">${ltOpts(l.lt||'CONTINUOUS')}</select></td><td><select class="inp lmlw">${lwOpts(l.lw!=null?l.lw:0.25)}</select></td><td>${l.name!=='0'&&l.name!==cur&&!used.has(l.name)?'<button class="btn dan lmdel" type="button">Borrar</button>':''}</td></tr>`).join('');
+  dialog('Administrador de capas'+(LO?' · '+LO.name+(act?' (ventana activa)':''):''),`${LO?`<p class="tip" style="margin:0 0 8px">${VPS.length?`Las dos columnas azules solo afectan a <b>${act?'la ventana activa':'las ventanas de la presentación «'+esc(LO.name)+'»'}</b>; el Modelo y las demás presentaciones no cambian. «Ocultar aquí» la quita de pantalla y del plano; «No imprimir aquí» la deja ver pero no sale al trazar.`:'Esta presentación todavía no tiene ventanas (VMULT).'}</p>`:''}<div class="scroll"><table class="lmt"><thead><tr><th>Actual</th><th>Nombre</th><th>Ver</th><th>Imprimir</th>${VPS.length?'<th style="color:#5ab4f0">Ocultar aquí</th><th style="color:#5ab4f0">No imprimir aquí</th>':''}<th>Color</th><th>Tipo de línea</th><th>Grosor</th><th></th></tr></thead><tbody id="lmb">${rows()}</tbody></table></div><div class="row" style="margin-top:10px"><button class="btn" id="lmNew" type="button">Nueva capa</button></div><p class="tip" style="margin:10px 0 0">Solo se pueden borrar capas vacías. Las capas sin «Imprimir» se ven en pantalla pero no salen en el PDF.</p>`,[['Cerrar',null,true]],true);
+  const tb=$('#lmb'),mix=()=>tb.querySelectorAll('[data-mix]').forEach(x=>x.indeterminate=true),rer=()=>{tb.innerHTML=rows();mix();after()};mix();
   tb.addEventListener('change',ev=>{const t=ev.target,tr=t.closest('tr');if(!tr)return;const l=layers[+tr.dataset.i];pu();
     if(t.name==='lmcur')cur=l.name;
     else if(t.classList.contains('lmn')){const n=t.value.trim().toUpperCase();if(!n||(n!==l.name&&layerOf(n))){t.value=l.name;msg('Nombre de capa no válido o repetido','e');return}renameLayer(l.name,n);rer();return}
     else if(t.classList.contains('lmon'))l.on=t.checked;else if(t.classList.contains('lmpl'))l.plot=t.checked;
+    else if(t.classList.contains('lmvf'))vset('frz',l.name,t.checked);else if(t.classList.contains('lmvp'))vset('np',l.name,t.checked);
     else if(t.classList.contains('lmc'))l.color=+t.value;else if(t.classList.contains('lmlt'))l.lt=t.value;else if(t.classList.contains('lmlw'))l.lw=+t.value;
     after()});
   tb.addEventListener('click',ev=>{const b=ev.target.closest('.lmdel');if(!b)return;pu();layers.splice(+b.closest('tr').dataset.i,1);rer()});
@@ -3212,7 +3227,7 @@ function pdfBytes(sh,opt){
   if(opt.psl===false)for(const e of sh.list)ent(e,(x,y)=>[x,y],1);
   for(const vp of sh.list){if(vp.t!=='vp')continue;const r=vpRect(vp),pcx=(r[0]+r[2])/2,pcy=(r[1]+r[3])/2,sc=1/vp.den,T=(x,y)=>[pcx+(x-vp.cx)*sc,pcy+(y-vp.cy)*sc];
     const vb=[vp.cx-(pcx-r[0])*vp.den,vp.cy-(pcy-r[1])*vp.den,vp.cx+(r[2]-pcx)*vp.den,vp.cy+(r[3]-pcy)*vp.den];
-    C.push('q',`${f(r[0]*K)} ${f(r[1]*K)} ${f((r[2]-r[0])*K)} ${f((r[3]-r[1])*K)} re W n`);for(const e of model)if(bbOver(bb(e),vb))ent(e,T,sc);C.push('Q')}
+    C.push('q',`${f(r[0]*K)} ${f(r[1]*K)} ${f((r[2]-r[0])*K)} ${f((r[3]-r[1])*K)} re W n`);CURVP=vp;try{for(const e of model)if(bbOver(bb(e),vb))ent(e,T,sc)}finally{CURVP=null}C.push('Q')}
   if(opt.psl!==false)for(const e of sh.list)ent(e,(x,y)=>[x,y],1);
   if(sh.M){const M=sh.M,R0=M.R;C.unshift('q',`${f(M.k)} 0 0 ${f(M.k)} ${f(M.tx*K)} ${f(M.ty*K)} cm`,`0 0 ${f((R0[2]-R0[0])*K)} ${f((R0[3]-R0[1])*K)} re W n`,`1 0 0 1 ${f(-R0[0]*K)} ${f(-R0[1]*K)} cm`);C.push('Q')}
   if(sh.ud){C.unshift('q',`-1 0 0 -1 ${f(sh.w*K)} ${f(sh.h*K)} cm`);C.push('Q')}
@@ -3844,7 +3859,10 @@ const CMDS=[
   ['MEDIRGEOM','MEA MEASUREGEOM','Medir','Utilidades',cMeasureGeom,'Distancia, radio, ángulo o área.'],
   ['DIST','DI DIST','Distancia','Anotar',cDist,'Mide distancia y ángulo entre dos puntos.'],
   ['DDEDIC','ED DDEDIT TEXTEDIT','Editar texto','Anotar',cEdit,'Cambia un texto o el valor de una cota (también doble clic).'],
-  ['CAPA','LA LAYER','Capas','Propiedades',cLayMgr,'Administrador de capas: color, tipo de línea, grosor, visible e imprimir.'],
+  ['CAPA','LA LAYER','Capas','Propiedades',cLayMgr,'Administrador de capas: color, tipo de línea, grosor, visible e imprimir. En una presentación, también ocultar o no imprimir capas solo en ella.'],
+  ['CAPINUT','LAYFRZ CAPAINUT','Inutilizar capa','Propiedades',cLayFrz,'Designe objetos: oculta su capa. Dentro de una ventana de presentación, solo en esa ventana (como AutoCAD).'],
+  ['CAPREUT','LAYTHW CAPAREUT','Reutilizar capas','Propiedades',cLayThw,'Vuelve a mostrar las capas ocultas en la ventana activa (o todas las capas, en Modelo).'],
+  ['CAPAVENT','VPLAYER CAPASVENTANA','Capas de la presentación','Propiedades',cVpLayer,'Elige qué capas se ocultan o no se imprimen en esta presentación o ventana.'],
   ['TIPOLIN','LT LTYPE LINETYPE','Tipos de línea','Propiedades',cLtMgr,'Tipos de línea, tipo actual y escala global (LTSCALE).'],
   ['ESCALATL','LTS LTSCALE','Escala TL','Propiedades',cLts,'Cambia la escala global de tipos de línea en Modelo.'],
   ['IGUALARPROP','MA MATCHPROP','Igualar prop.','Propiedades',cMatch,'Copia capa, color, tipo de línea y grosor de un objeto a otros.'],
@@ -4100,13 +4118,13 @@ const RIB={
     {t:'Atributos',launch:'GESTATR',cols:['ATRDEF',{c:'ATREDIT',l:'Única'},{c:'ATRSINC',l:'Conservar Visualización'},{c:'GESTATR',l:'Gestionar Atributos'}]},
     {t:'Importar',cols:[{c:'ABRIR',l:'Importar'},'IMPORTARDGN',{c:'IMPORTARPDF',l:'Importar PDF'},'IMPORTARIFC']},
     {t:'Datos',cols:['ACISIN','OLE','HIPERVINCULO',['EXTRACDATOS','ACTDATOS'],'VINCULODATOS','NUBEPUNTOS']}],
-  vista:[{t:'Navegar',cols:['ZOOM','ENCUADRE',['REDIBUJA','REGEN','LIMPIARPANTALLA']]},{t:'Ventanas',cols:['VMULT',['ESPACIOM','ESPACIOP']]},{t:'Paletas',cols:['PROPIEDADES','CAPA',['PROPIEDADESRAPIDAS','CALCURAPIDA']]},{t:'Interfaz',cols:['APARIENCIA','OPCIONES',['BOTONDERECHO','REFENT']]}],
+  vista:[{t:'Navegar',cols:['ZOOM','ENCUADRE',['REDIBUJA','REGEN','LIMPIARPANTALLA']]},{t:'Ventanas',cols:['VMULT',['ESPACIOM','ESPACIOP','CAPAVENT']]},{t:'Paletas',cols:['PROPIEDADES','CAPA',['PROPIEDADESRAPIDAS','CALCURAPIDA']]},{t:'Interfaz',cols:['APARIENCIA','OPCIONES',['BOTONDERECHO','REFENT']]}],
   herram:[{t:'Consulta',cols:['DIST',['AREA','LIST','ID'],['MEDIRGEOM']]},{t:'Selección',cols:['SELECR',['SELECCSIMILAR','BUSCAR']]},{t:'Utilidades',cols:['CALCURAPIDA','COMANDOS','INSTALARAPP']}],
   admin:[{t:'Estilos',cols:[{c:'ESTILO',l:'Estilo de texto'},'ACOESTIL','ESTILDIRECTRIZM',['TIPOLIN','ESCALATL','GROSORLIN']]},{t:'Dibujo',cols:['LIMPIA','UNIDADES',['RENOMBRA','AUDIT','RECUPERA']]},{t:'Personalizar',cols:['OPCIONES','BOTONDERECHO','APARIENCIA','EDITARALIAS']}],
-  salida:[{t:'Trazar',cols:['TRAZAR',['VISTAPRELIM','ESTILOSTRAZADO','CONFIGPAG'],'CAJETIN']},{t:'Exportar',cols:['GUARDAR','GUARDARDXF','PNG']},{t:'Importar',cols:['ABRIR','IMPORTARPDF']}],
+  salida:[{t:'Trazar',cols:['TRAZAR',['VISTAPRELIM','ESTILOSTRAZADO','CONFIGPAG'],'CAJETIN','CAPAVENT']},{t:'Exportar',cols:['GUARDAR','GUARDARDXF','PNG']},{t:'Importar',cols:['ABRIR','IMPORTARPDF']}],
   expres:[{t:'Herramientas exprés',cols:['BORRACOTAS',['AISLAROBJETOS','OCULTAROBJETOS','FINAISLAROBJETOS'],['PEGAORIG','ORDENAOBJETOS','SELECCSIMILAR']]}],
   clima:[{t:'Conductos y redes',cols:['CONDUCTO','EDITCONDUCTO','PREDIMENSIONAR','TUBERIA','MURO']},{t:'Difusión',cols:['DIFUSOR','REJILLA']},{t:'Equipos',cols:['UI','CASSETTE','UE']}],
-  pres:[{t:'Presentación',cols:['PRESENTACION','CONFIGPAG','CAJETIN']},{t:'Ventanas de presentación',cols:['VMULT',['ESPACIOM','ESPACIOP']]}]};
+  pres:[{t:'Presentación',cols:['PRESENTACION','CONFIGPAG','CAJETIN']},{t:'Ventanas de presentación',cols:['VMULT',['ESPACIOM','ESPACIOP']]},{t:'Capas',cols:[{c:'CAPAVENT',l:'Capas de la presentación'},['CAPINUT','CAPREUT']]}]};
 
 
 
