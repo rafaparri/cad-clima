@@ -305,6 +305,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'3.3',d:'2026-12-10',t:['CARGAS: lee la ficha .json de la skill de diseño HVAC (cargas de frío, sensible y calor por estancia y equipo al que va), calcula el caudal de cada local, propone nº y modelo de difusores del catálogo y el equipo de la marca elegida, con avisos de caudal y potencia.','Al aplicar, coloca los difusores repartidos en cada estancia (localiza el nombre de la estancia en el plano o pide un punto dentro), rotula cargas y caudal, y pide dónde va cada equipo.']},
   {v:'3.2',d:'2026-12-10',t:['Módulo de cálculo: CATALOGO con una primera tanda de difusión (Madel, Koolair, Airzone) y equipos (Mitsubishi Electric, Daikin, Midea, genéricos), botón «Añadir equipo» (concreto con marca y modelo, o genérico con sus datos), webs de los fabricantes y búsqueda de fichas, importar y exportar CSV.','Los difusores, rejillas y equipos se conectan y desconectan de la red (CONECTAR, DESCONECTAR, o al colocarlos encima del conducto). Símbolo de conexión: punto macizo sobre el eje de la red, con anillo y cuello hasta el elemento; sin conectar, círculo hueco; conexión rota, círculo con aspa.','Equipos de aire (EQUIPO) que marcan el origen de la red y comprueban su caudal; terminales de agua (fan coil, UTA, aerotermo, batería) con potencia y caudal de agua, conectables a tuberías.','PREDIMENSIONAR cuenta los terminales conectados en cualquier punto del conducto. COMPROBARRED da caudal y velocidad real de cada tramo con las secciones actuales. EDITCONDUCTO muestra caudal y velocidad del tramo y permite cambiar el tipo desde un tramo (parte el conducto).']},
   {v:'3.1',d:'2026-12-08',t:['Varios planos abiertos a la vez en pestañas (NUEVO y ABRIR abren pestaña nueva; CERRAR, CERRARTODO, PLANOS, Ctrl+F6 para cambiar). Copiar con Ctrl+C en uno y pegar con Ctrl+V o PEGAORIG en otro, con sus capas y bloques','Nuevas órdenes: CONTORNO, REGION, DEGRADADO, COBERTURA, LINEAM, EDITSPLINE, FILTRO, ESTADOCAPAS, MODIVAR (y variables como ORTHOMODE, POLARANG, APERTURE…), VISTA, SCP y ADMINSCP','Capas: bloquear e inutilizar (botones y administrador), CAPDES, CAPAISL, CAPDESISL, CAPBLQ, CAPDESBLQ, CAPACT, CAPACTTODO, CAPCAMBIAR, IGUALARCAPA, CAPCOPIAR, CAPBORRAR, CAPFUSIONAR, CAPPREV, CAPRECORRER, CAPCONGVP','Cotas: ACOTARAPIDA, ACOTEDIC, ACOACTUALIZAR, ACOINSPEC; directrices: AÑADIR/ELIMINAR/ALINEAR/RECOPILAR; atributos: ATRSINC, GESTATR; CAMPO y su actualización; VINCULODATOS/ACTDATOS con CSV; HIPERVINCULO (Ctrl+clic); escalas: LISTAESCALAS, ESCALAACT, ESCALAOBJ; PDFENLAZA; AUDIT, RECUPERA, BASE, COPIARPEGARCFG','Restricciones paramétricas (RESTRICGEOM, RESTRICCOTA con fórmulas, PARAMETROS, BARRARESTRIC, SUPRESTRIC), PEGAESP, PEGABLOQUE con bloque real, EXPORTAR, IMPORTAR, ADCENTER (DesignCenter entre planos abiertos o archivos, Ctrl+2) y PALETASHERR (Ctrl+3)','ORTOGRAFIA, EXTRACDAT (tabla o CSV), cotas asociativas (siguen a los objetos; DISOCIARCOTA y REASOCIARCOTA), TOLERANCIA, EDITARDIRECTRIZM y COLECDIRECTRIZM (varias flechas), referencias externas (ENLAZARX, REFX, UNIRX, DELIMITARX), bloques dinámicos con estados de visibilidad y parámetros de estiramiento y volteo']},
   {v:'3.0',d:'2026-12-07',t:['Capas por presentación: en el Administrador de capas (CAPA) de una presentación aparecen «Ocultar aquí» y «No imprimir aquí», que solo afectan a esa presentación (o a la ventana activa). Así un único Modelo completo da todos los planos','CAPINUT (inutilizar capa designando un objeto; dentro de una ventana solo la oculta en ella), CAPREUT y CAPAVENT']},
@@ -4451,6 +4452,83 @@ async function cCatalog(fam){if(fam)CATF.fam=fam;
     if(r.add){let dr=r.add.id?r.add:null,er=null,o;for(;;){o=await addDialog(dr,er);if(o&&o.err){dr=o.draft;er=o.err;continue}break}if(o){msg(`«${o.m}» guardado en el catálogo`,'c');CATF.fam=o.fam;CATF.b='';CATF.q=''}continue}
     if(r.imp){await catImport();continue}if(r.exp){await catExport();continue}}}
 
+/* ---------- CARGAS: lee la ficha de la skill de diseño HVAC y propone difusión y equipos ---------- */
+const normTx=s=>String(s||'').replace(/\\[A-Za-z][^;]*;|\\P|[{}]/g,' ').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+const num=v=>{if(v==null||v==='')return null;const n=typeof v==='number'?v:+String(v).replace(/\./g,'').replace(',','.');return isFinite(n)?n:null};
+let CGP={dt:10,ser:'Madel|DCG',am:20,br:'',mg:0,rep:true};
+try{Object.assign(CGP,JSON.parse(localStorage.getItem('cadclima.cargas')||'{}'))}catch(e){}
+function readFicha(J){const P=J&&J.proyecto?J.proyecto:J,E=Array.isArray(P)?P:(P&&P.estancias)||[],G=(P&&P.generadores)||[],W=[];const R=[];
+  for(const e of E){if(!e||!e.nombre)continue;if(e.climatizada===false||e.tipo==='aseo'||e.tipo==='sin_vent'){if(e.climatizada!==true)continue}
+    let qf=num(e.carga_frio??e.q_frio??e.carga_refrigeracion??e.carga_manual??e.carga),qs=num(e.carga_sens??e.q_sens??e.carga_sensible),qc=num(e.carga_calor??e.q_calor??e.carga_calefaccion),qa=num(e.caudal_aire??e.caudal_imp??e.caudal_impulsion);
+    const kw=[qf,qs,qc].some(v=>v!=null&&v>0&&v<60);if(kw){qf=qf!=null?qf*1000:qf;qs=qs!=null?qs*1000:qs;qc=qc!=null?qc*1000:qc;W.push(`«${e.nombre}»: cargas en kW, convertidas a W`)}
+    let sup=false;if(qf>0&&!(qs>0)){qs=qf*0.8;sup=true}
+    if(!(qf>0)&&!(qc>0)&&!(qa>0))continue;
+    R.push({n:String(e.nombre),sup:num(e.sup)||0,qf:qf||0,qs:qs||0,qc:qc||0,qa:qa||0,ssup:sup,eq:String(e.equipo||'Equipo 1').trim()||'Equipo 1'})}
+  const sim={};for(const g of G){const k=String(g.nombre||g.equipo||'').trim(),v=num(g.carga_sim??g.punta_simultanea);if(k&&v>0)sim[k]=v<60?v*1000:v}
+  return {R,sim,W}}
+const serList=()=>{const m=new Map();for(const c of catAll())if((c.fam==='DIF'||c.fam==='REJ')&&(c.qmax>0||c.qnom>0)){const k=c.b+'|'+(c.s||c.m);if(!m.has(k))m.set(k,[]);m.get(k).push(c)}for(const v of m.values())v.sort((a,b)=>(a.qmax||a.qnom)-(b.qmax||b.qnom));return m};
+function pickDif(L,Q,A,am){const n0=Math.max(1,Math.ceil((A||0)/(am||1e9)));
+  for(let n=n0;n<=60;n++){const q=Q/n;const ok=L.find(c=>q<=(c.qmax||c.qnom*1.15)&&q>=(c.qmin||0));if(ok)return {n,c:ok,q};if(q<(L[0].qmin||0)){for(let m=n-1;m>=1;m--){const q2=Q/m,o2=L.find(c=>q2<=(c.qmax||c.qnom*1.15)&&q2>=(c.qmin||0));if(o2)return {n:m,c:o2,q:q2,few:1}}return {n,c:L[0],q,low:1}}}
+  return null}
+function propose(D){const S=serList(),L=S.get(CGP.ser)||[...S.values()][0]||[],out={rooms:[],groups:[]},by=new Map();
+  for(const r of D.R){if(!by.has(r.eq))by.set(r.eq,[]);by.get(r.eq).push(r)}
+  const EQ=catAll().filter(c=>c.fam==='EQ'&&c.pf>0&&(!CGP.br||c.b===CGP.br)).sort((a,b)=>a.pf-b.pf);
+  for(const [g,rs] of by){const sf=rs.reduce((s,r)=>s+r.qf,0),sc=rs.reduce((s,r)=>s+r.qc,0),ss=rs.reduce((s,r)=>s+r.qs,0),need=(D.sim[g]||sf)*(1+CGP.mg/100);
+    const c=EQ.find(c=>c.pf*1000>=need&&(!(sc>0)||!c.pc||c.pc*1000>=sc*(1+CGP.mg/100)));const W=[];
+    let qt=rs.reduce((s,r)=>s+(r.qa||r.qs*3600/(1.2*1005*CGP.dt)),0);if(CGP.rep&&c&&c.qnom&&!rs.some(r=>r.qa))qt=c.qnom;
+    if(!c)W.push(EQ.length?`Ningún equipo${CGP.br?' de '+CGP.br:''} del catálogo llega a ${hnum(need/1000)} kW: divida en dos equipos o añada uno mayor`:'No hay equipos de esa marca en el catálogo');
+    else{const qmx=c.qmax||c.qnom*1.1,qmn=c.qmin||c.qnom*0.8;if(qt>qmx)W.push(`Los locales piden ${fmtQ(qt)} m³/h y el equipo da como máximo ${fmtQ(qmx)} m³/h: suba el ΔT de impulsión o divida`);else if(qt<qmn)W.push(`Caudal de los locales (${fmtQ(qt)} m³/h) por debajo del mínimo del equipo (${fmtQ(qmn)} m³/h)`);
+      if(sc>0&&!c.pc)W.push('La ficha del equipo no da potencia de calor: compruébela');if(c.pf*1000>need*1.5)W.push('Equipo sobredimensionado más de un 50 %')}
+    out.groups.push({g,rs,sf,sc,ss,need,c,qt,W,simU:!!D.sim[g]});
+    for(const r of rs){const Q=r.qa||(ss>0?qt*r.qs/ss:r.qs*3600/(1.2*1005*CGP.dt)),dt=Q>0?r.qs*3600/(1.2*1005*Q):0,p=L.length&&Q>0?pickDif(L,Q,r.sup,CGP.am):null;out.rooms.push({r,Q,dt,p})}}
+  return out}
+function propHTML(D,P){const S=serList(),EQb=[...new Set(catAll().filter(c=>c.fam==='EQ').map(c=>c.b))].sort();const k=v=>hnum(v/1000,2);
+  const rows=P.rooms.map(x=>`<tr><td>${esc(x.r.n)}</td><td>${esc(x.r.eq)}</td><td style="text-align:right">${hnum(x.r.sup,1)}</td><td style="text-align:right">${k(x.r.qf)}</td><td style="text-align:right">${k(x.r.qs)}${x.r.ssup?'*':''}</td><td style="text-align:right">${k(x.r.qc)}</td><td style="text-align:right"><b>${fmtQ(x.Q)}</b></td><td style="text-align:right">${hnum(x.dt,1)}</td><td>${x.p?`<b>${x.p.n} × ${esc(x.p.c.m)}</b> (${fmtQ(x.p.q)} m³/h c/u)${x.p.low?' <span style="color:#e0a030">por debajo del caudal mínimo de la serie: elija otra</span>':x.p.few?' <span style="color:#e0a030">menos difusores que m² aconsejan</span>':''}`:'<span style="color:#e05050">sin difusor válido</span>'}</td></tr>`).join('');
+  const gr=P.groups.map(g=>`<div style="margin:.4rem 0;padding:.4rem .6rem;border:1px solid var(--line,#444);border-radius:4px"><b>${esc(g.g)}</b>: frío ${k(g.sf)} kW${g.simU?` (punta simultánea ${k(g.need/(1+CGP.mg/100))} kW)`:' (suma de puntas)'}, calor ${k(g.sc)} kW, caudal ${fmtQ(g.qt)} m³/h → ${g.c?`<b style="font-size:1.1em">${esc(g.c.b)} ${esc(g.c.m)}</b> (F ${hnum(g.c.pf)} kW${g.c.pc?' / C '+hnum(g.c.pc)+' kW':''}, ${fmtQ(g.c.qnom||0)} m³/h${g.c.pdmax?', hasta '+g.c.pdmax+' Pa':''})`:'<b style="color:#e05050">sin propuesta</b>'}${g.W.map(w=>`<div style="color:#e0a030">⚠ ${esc(w)}</div>`).join('')}</div>`).join('');
+  return `${D.W.length?`<div class="tip" style="color:#e0a030">${D.W.map(esc).join('<br>')}</div>`:''}
+  <div class="row" style="gap:.6rem;flex-wrap:wrap;align-items:end;margin-bottom:.4rem">
+   <label class="pr" style="min-width:15rem"><span>Difusión</span><select id="cgS" class="inp">${[...S.keys()].map(s=>`<option value="${esc(s)}" ${s===CGP.ser?'selected':''}>${esc(s.replace('|',' '))}</option>`).join('')}</select></label>
+   <label class="pr"><span>m² máx. por difusor</span><input id="cgA" class="inp" style="width:6rem" value="${CGP.am}"></label>
+   <label class="pr"><span>ΔT impulsión (K)</span><input id="cgT" class="inp" style="width:6rem" value="${CGP.dt}"></label>
+   <label class="pr"><span>Marca de equipo</span><select id="cgB" class="inp"><option value="">Cualquiera</option>${EQb.map(b=>`<option ${b===CGP.br?'selected':''}>${esc(b)}</option>`).join('')}</select></label>
+   <label class="pr"><span>Margen de potencia %</span><input id="cgM" class="inp" style="width:6rem" value="${CGP.mg}"></label>
+   <label class="chk"><input type="checkbox" id="cgR" ${CGP.rep?'checked':''}> Repartir el caudal del equipo según la carga sensible</label></div>
+  ${gr}
+  <div style="max-height:40vh;overflow:auto;margin-top:.4rem"><table class="lmt" style="width:100%;border-collapse:collapse"><thead><tr><th>Estancia</th><th>Equipo</th><th>m²</th><th>Frío kW</th><th>Sensible kW</th><th>Calor kW</th><th>Caudal m³/h</th><th>ΔT K</th><th>Difusión propuesta</th></tr></thead><tbody>${rows}</tbody></table></div>
+  <p class="tip" style="margin:.4rem 0 0">${D.R.some(r=>r.ssup)?'* Sensible supuesto al 80 % del total: la ficha no lo trae. ':''}Al aplicar, coloco los difusores en cada estancia (busco su nombre en el plano o le pido un punto dentro) y le pido dónde va cada equipo. Después dibuje los conductos y use CONECTAR (Automático) y PREDIMENSIONAR.</p>`}
+function propDialog(D){return new Promise(res0=>{let fin=false;const res=v=>{if(!fin){fin=true;res0(v)}};let P=propose(D);
+  dialog('Cargas térmicas: propuesta de difusión y equipos',propHTML(D,P),[['Cancelar',()=>res(null)],['Aplicar al plano',()=>res(P),true]],true);
+  const B=$('#dlgB'),upd=()=>{const n=id=>{const v=num($(id).value);return v==null?null:v};CGP.ser=$('#cgS').value;CGP.br=$('#cgB').value;CGP.rep=$('#cgR').checked;const a=n('#cgA'),t=n('#cgT'),m=n('#cgM');if(a>0)CGP.am=a;if(t>0)CGP.dt=t;if(m!=null&&m>=0)CGP.mg=m;
+    try{localStorage.setItem('cadclima.cargas',JSON.stringify(CGP))}catch(e){}P=propose(D);const y=B.scrollTop;B.innerHTML=propHTML(D,P);B.scrollTop=y};
+  B.onchange=upd;onDlgClose(()=>fin,()=>res(null))})}
+/* reparto de n puntos dentro de un contorno (k-medias sobre una malla interior) */
+function spreadPts(loops,n){const o=loops[0],xs=o.map(p=>p[0]),ys=o.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),C=[],m=24;
+  for(let i=0;i<m;i++)for(let j=0;j<m;j++){const p=[x0+(i+.5)*(x1-x0)/m,y0+(j+.5)*(y1-y0)/m];if(inLoops(p,loops))C.push(p)}if(!C.length)return [];
+  const bw=x1-x0,bh=y1-y0,cols=Math.max(1,Math.round(Math.sqrt(n*bw/Math.max(bh,1)))),rows=Math.ceil(n/cols);let K=[];
+  for(let r=0;r<rows&&K.length<n;r++)for(let c=0;c<cols&&K.length<n;c++)K.push([x0+(c+.5)*bw/cols,y0+(r+.5)*bh/rows]);
+  for(let it=0;it<15;it++){const s=K.map(()=>[0,0,0]);for(const p of C){let b=0,bd=Infinity;K.forEach((k,i)=>{const d=(p[0]-k[0])**2+(p[1]-k[1])**2;if(d<bd){bd=d;b=i}});s[b][0]+=p[0];s[b][1]+=p[1];s[b][2]++}K=K.map((k,i)=>s[i][2]?[s[i][0]/s[i][2],s[i][1]/s[i][2]]:k)}
+  return K.map(k=>{if(inLoops(k,loops))return k;let b=C[0],bd=Infinity;for(const p of C){const d=(p[0]-k[0])**2+(p[1]-k[1])**2;if(d<bd){bd=d;b=p}}return b}).map(p=>[Math.round(p[0]/50)*50,Math.round(p[1]/50)*50])}
+async function roomLoops(r){
+  const t=ents.find(e=>(e.t==='text'||e.t==='mtext')&&vis(e)&&normTx(e.s)===normTx(r.n));
+  if(t){const S=hatchSegsForRegion(),p=[t.x,t.y-(t.h||250)*1.3],R=regionAt(p,S)||regionAt([t.x,t.y+(t.h||250)*2.2],S);if(R)return {L:R,auto:1}}
+  for(;;){const q=await gp(`Designe un punto dentro de «${r.n}» o [Rectángulo/Omitir]`,{kws:['R','O']});if(q==null||q==='O')return null;
+    if(q==='R'){const a=await gp(`Primera esquina de «${r.n}»`);if(!Array.isArray(a))continue;const b=await gp('Esquina opuesta',{base:a,corner:1});if(!Array.isArray(b))continue;return {L:[[[a[0],a[1]],[b[0],a[1]],[b[0],b[1]],[a[0],b[1]]]]}}
+    const R=regionAt(q,hatchSegsForRegion());if(R)return {L:R};msg('No encuentro un contorno cerrado (puertas abiertas en los muros). Use Rectángulo.','e')}}
+async function cLoads(){
+  const fi=document.createElement('input');fi.type='file';fi.accept='.json';const f=await new Promise(r=>{fi.onchange=()=>r(fi.files[0]);fi.click()});if(!f)return;
+  let J;try{J=JSON.parse(await f.text())}catch(e){msg('El archivo no es una ficha .json válida','e');return}
+  const D=readFicha(J);if(!D.R.length){msg('La ficha no trae estancias con cargas (carga_frio, carga_sens, carga_calor en W) ni caudales','e');return}
+  const P=await propDialog(D);if(!P)return;
+  zoomExt();ensureLayer('DIFUSORES',4);ensureLayer('CARGAS',7);ensureLayer('EQUIPOS',6);let nd=0,om=0;
+  for(const x of P.rooms){if(!x.p)continue;const RL=await roomLoops(x.r);if(!RL){om++;continue}
+    const pts=spreadPts(RL.L,x.p.n),c=x.p.c,q=Math.round(x.p.q/5)*5;
+    for(const p of pts){add({t:'term',k:c.fam,x:p[0],y:p[1],rot:0,w:c.w,h:c.h,q,layer:'DIFUSORES',mod:c.m,cat:{id:c.id,b:c.b,s:c.s,m:c.m,url:c.url||'',qmin:c.qmin,qmax:c.qmax},...(c.shp?{shp:c.shp,cu:c.cu}:{})});nd++}
+    const o=RL.L[0],cx=o.reduce((s,p)=>s+p[0],0)/o.length,yt=Math.max(...o.map(p=>p[1])),th=120;
+    [`${x.r.n}`,`F ${hnum(x.r.qf/1000,2)} kW · S ${hnum(x.r.qs/1000,2)} kW${x.r.qc?' · C '+hnum(x.r.qc/1000,2)+' kW':''}`,`${fmtQ(x.Q)} m³/h · ΔT ${hnum(x.dt,1)} K`].forEach((s,i)=>add({t:'text',x:cx-s.length*th*0.3,y:yt-th*2.2-i*th*1.6,h:th,rot:0,s,layer:'CARGAS'}));draw()}
+  for(const g of P.groups){if(!g.c)continue;const p=await gp(`Punto de inserción de «${g.g}»: ${g.c.b} ${g.c.m} (Intro para no colocarlo)`,{enter:true});if(!Array.isArray(p))continue;
+    const c=g.c,o=add({t:'term',k:'EQ',x:p[0],y:p[1],rot:0,w:c.w,h:c.h,q:Math.round(g.qt),pf:c.pf||0,pc:c.pc||0,layer:'EQUIPOS',mod:c.m,cat:{id:c.id,b:c.b,s:c.s,m:c.m,url:c.url||'',qmin:c.qmin,qmax:c.qmax,pd:c.pd,pdmax:c.pdmax}});autoLink(o)}
+  after();msg(`${nd} difusor(es) colocados${om?`, ${om} estancia(s) omitidas`:''}. Dibuje los conductos y use CONECTAR (Automático) y PREDIMENSIONAR.`,'c')}
+
 const CMDS=[
   ['ACOACTUALIZAR','DIMSTYLEAPPLY','Actualizar cotas','Anotar',cDimUpdate,'Aplica el estilo de cota actual a las cotas que designe.'],
   ['ACOINSPEC','DIMINSPECT','Cota de inspección','Anotar',cDimInspect,'Añade marco, etiqueta y frecuencia de inspección a cotas.'],
@@ -4661,6 +4739,7 @@ const CMDS=[
   ['CATALOGO','CAT CATEQ','Catálogo','Clima',()=>cCatalog(),'Catálogo de difusión (Madel, Koolair, Airzone) y equipos (Daikin, Mitsubishi Electric, Midea, Airlan…). Inserta, añade equipos concretos o genéricos y abre las webs de los fabricantes.'],
   ['EQUIPO','EQ EQUIPOAIRE','Equipo de aire','Clima',()=>cCatalog('EQ'),'Inserta una unidad de conductos desde el catálogo. Conectada a un conducto, marca el origen de la red.'],
   ['TERMAGUA','FANCOIL FC UTA AEROTERMO','Terminal de agua','Clima',async()=>{const k=await gkw('Tipo [Fan coil/Uta/Aerotermo/Batería] <Fan coil>',['F','U','A','B'],'F');if(k)await cTerm({F:'FC',U:'UTA',A:'AER',B:'BAT'}[k])},'Fan coil, UTA, aerotermo o batería de agua con potencia y caudal de agua; se conecta a una tubería.'],
+  ['CARGAS','CARGASTERM IMPORTARCARGAS','Cargas térmicas','Clima',cLoads,'Lee la ficha .json de la skill de diseño HVAC (cargas por estancia), propone difusores y equipos del catálogo y los coloca en el plano.'],
   ['CONECTAR','CON','Conectar','Clima',cConnect,'Conecta difusores, rejillas y equipos a un conducto, o terminales de agua a una tubería. Automático conecta todo lo que está encima.'],
   ['DESCONECTAR','DESCON','Desconectar','Clima',cDisconnect,'Desconecta elementos terminales de su red.'],
   ['COMPROBARRED','CRED CALCRED','Comprobar red','Clima',cCheckNet,'Calcula el caudal de cada tramo con las secciones actuales y avisa de los que superan su velocidad máxima.'],
@@ -4800,6 +4879,7 @@ CONDUCTO:`<path d="M2 7h15v14"/><path d="M2 13h9v8" stroke="${IA}"/>`,
 CATALOGO:`<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M7 8h10M7 12h10M7 16h6" stroke="${IA}"/>`,
 EQUIPO:`<rect x="2" y="7" width="20" height="10"/><path d="M2 14h20" stroke="${IA}"/><path d="M9 10h6"/>`,
 TERMAGUA:`<rect x="3" y="6" width="18" height="10"/><path d="M6 20h12M6 20v-4M18 20v-4" stroke="${IA}"/>`,
+CARGAS:`<path d="M12 3v11"/><circle cx="12" cy="17" r="4" fill="${IA}" stroke="${IA}"/><path d="M15 6h3M15 10h3"/>`,
 CONECTAR:`<path d="M2 6h20"/><circle cx="12" cy="6" r="2.4" fill="${IA}" stroke="${IA}"/><path d="M12 8v6" stroke="${IA}"/><rect x="7" y="14" width="10" height="7"/>`,
 DESCONECTAR:`<path d="M2 6h20"/><path d="M12 8v2M12 13v1" stroke="${IA}"/><rect x="7" y="14" width="10" height="7"/><path d="M9 9l6 4" stroke="${IA}"/>`,
 COMPROBARRED:`<path d="M2 9h13v12"/><path d="M2 15h7v6"/><path d="M15 5l2.5 2.5L22 3" stroke="${IA}"/>`,
@@ -4969,7 +5049,7 @@ const RIB={
   admin:[{t:'Estilos',cols:[{c:'ESTILO',l:'Estilo de texto'},'ACOESTIL','ESTILDIRECTRIZM',['TIPOLIN','ESCALATL','GROSORLIN']]},{t:'Dibujo',cols:['LIMPIA','UNIDADES',['RENOMBRA','AUDIT','RECUPERA']]},{t:'Personalizar',cols:['OPCIONES','BOTONDERECHO','APARIENCIA','EDITARALIAS']}],
   salida:[{t:'Trazar',cols:['TRAZAR',['VISTAPRELIM','ESTILOSTRAZADO','CONFIGPAG'],'CAJETIN','CAPAVENT']},{t:'Exportar',cols:['GUARDAR','GUARDARDXF','PNG']},{t:'Importar',cols:['ABRIR','IMPORTARPDF']}],
   expres:[{t:'Herramientas exprés',cols:['BORRACOTAS',['AISLAROBJETOS','OCULTAROBJETOS','FINAISLAROBJETOS'],['PEGAORIG','ORDENAOBJETOS','SELECCSIMILAR']]}],
-  clima:[{t:'Conductos y redes',cols:['CONDUCTO','EDITCONDUCTO','PREDIMENSIONAR','TUBERIA','MURO']},{t:'Difusión',cols:['DIFUSOR','REJILLA','CATALOGO']},{t:'Equipos',cols:['EQUIPO','TERMAGUA','UI','CASSETTE','UE']},{t:'Cálculo',cols:['CONECTAR','DESCONECTAR','COMPROBARRED']}],
+  clima:[{t:'Conductos y redes',cols:['CONDUCTO','EDITCONDUCTO','PREDIMENSIONAR','TUBERIA','MURO']},{t:'Difusión',cols:['DIFUSOR','REJILLA','CATALOGO']},{t:'Equipos',cols:['EQUIPO','TERMAGUA','UI','CASSETTE','UE']},{t:'Cálculo',cols:['CARGAS','CONECTAR','DESCONECTAR','COMPROBARRED']}],
   pres:[{t:'Presentación',cols:['PRESENTACION','CONFIGPAG','CAJETIN']},{t:'Ventanas de presentación',cols:['VMULT',['ESPACIOM','ESPACIOP']]},{t:'Capas',cols:[{c:'CAPAVENT',l:'Capas de la presentación'},['CAPINUT','CAPREUT']]}]};
 
 
