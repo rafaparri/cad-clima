@@ -4749,7 +4749,7 @@ const CMDS=[
   ['DIFUSOR','DIF','Difusor','Clima',()=>cTerm('DIF'),'Difusor con tamaño y caudal de aire (m³/h). G gira 90°. Inserta varios seguidos.'],
   ['REJILLA','REJ','Rejilla','Clima',()=>cTerm('REJ'),'Rejilla de impulsión o retorno con tamaño y caudal de aire (m³/h).'],
   ['CATALOGO','CAT CATEQ','Catálogo','Clima',()=>cCatalog(),'Catálogo de difusión (Madel, Koolair, Airzone) y equipos (Daikin, Mitsubishi Electric, Midea, Airlan…). Inserta, añade equipos concretos o genéricos y abre las webs de los fabricantes.'],
-  ['EQUIPO','EQ EQUIPOAIRE','Equipo de aire','Clima',()=>cCatalog('EQ'),'Inserta una unidad de conductos desde el catálogo. Conectada a un conducto, marca el origen de la red.'],
+  ['EQUIPO','EQUIPOAIRE','Equipo de aire','Clima',()=>cCatalog('EQ'),'Inserta una unidad de conductos desde el catálogo. Conectada a un conducto, marca el origen de la red.'],
   ['TERMAGUA','FANCOIL FC UTA AEROTERMO','Terminal de agua','Clima',async()=>{const k=await gkw('Tipo [Fan coil/Uta/Aerotermo/Batería] <Fan coil>',['F','U','A','B'],'F');if(k)await cTerm({F:'FC',U:'UTA',A:'AER',B:'BAT'}[k])},'Fan coil, UTA, aerotermo o batería de agua con potencia y caudal de agua; se conecta a una tubería.'],
   ['CARGAS','CARGASTERM IMPORTARCARGAS','Cargas térmicas','Clima',cLoads,'Lee la ficha .json de la skill de diseño HVAC (cargas por estancia), propone difusores y equipos del catálogo y los coloca en el plano.'],
   ['CONECTAR','CON','Conectar','Clima',cConnect,'Conecta difusores, rejillas y equipos a un conducto, o terminales de agua a una tubería. Automático conecta todo lo que está encima.'],
