@@ -305,6 +305,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'3.2',d:'2026-12-10',t:['Módulo de cálculo: CATALOGO con una primera tanda de difusión (Madel, Koolair, Airzone) y equipos (Mitsubishi Electric, Daikin, Midea, genéricos), botón «Añadir equipo» (concreto con marca y modelo, o genérico con sus datos), webs de los fabricantes y búsqueda de fichas, importar y exportar CSV.','Los difusores, rejillas y equipos se conectan y desconectan de la red (CONECTAR, DESCONECTAR, o al colocarlos encima del conducto). Símbolo de conexión: punto macizo sobre el eje de la red, con anillo y cuello hasta el elemento; sin conectar, círculo hueco; conexión rota, círculo con aspa.','Equipos de aire (EQUIPO) que marcan el origen de la red y comprueban su caudal; terminales de agua (fan coil, UTA, aerotermo, batería) con potencia y caudal de agua, conectables a tuberías.','PREDIMENSIONAR cuenta los terminales conectados en cualquier punto del conducto. COMPROBARRED da caudal y velocidad real de cada tramo con las secciones actuales. EDITCONDUCTO muestra caudal y velocidad del tramo y permite cambiar el tipo desde un tramo (parte el conducto).']},
   {v:'3.1',d:'2026-12-08',t:['Varios planos abiertos a la vez en pestañas (NUEVO y ABRIR abren pestaña nueva; CERRAR, CERRARTODO, PLANOS, Ctrl+F6 para cambiar). Copiar con Ctrl+C en uno y pegar con Ctrl+V o PEGAORIG en otro, con sus capas y bloques','Nuevas órdenes: CONTORNO, REGION, DEGRADADO, COBERTURA, LINEAM, EDITSPLINE, FILTRO, ESTADOCAPAS, MODIVAR (y variables como ORTHOMODE, POLARANG, APERTURE…), VISTA, SCP y ADMINSCP','Capas: bloquear e inutilizar (botones y administrador), CAPDES, CAPAISL, CAPDESISL, CAPBLQ, CAPDESBLQ, CAPACT, CAPACTTODO, CAPCAMBIAR, IGUALARCAPA, CAPCOPIAR, CAPBORRAR, CAPFUSIONAR, CAPPREV, CAPRECORRER, CAPCONGVP','Cotas: ACOTARAPIDA, ACOTEDIC, ACOACTUALIZAR, ACOINSPEC; directrices: AÑADIR/ELIMINAR/ALINEAR/RECOPILAR; atributos: ATRSINC, GESTATR; CAMPO y su actualización; VINCULODATOS/ACTDATOS con CSV; HIPERVINCULO (Ctrl+clic); escalas: LISTAESCALAS, ESCALAACT, ESCALAOBJ; PDFENLAZA; AUDIT, RECUPERA, BASE, COPIARPEGARCFG','Restricciones paramétricas (RESTRICGEOM, RESTRICCOTA con fórmulas, PARAMETROS, BARRARESTRIC, SUPRESTRIC), PEGAESP, PEGABLOQUE con bloque real, EXPORTAR, IMPORTAR, ADCENTER (DesignCenter entre planos abiertos o archivos, Ctrl+2) y PALETASHERR (Ctrl+3)','ORTOGRAFIA, EXTRACDAT (tabla o CSV), cotas asociativas (siguen a los objetos; DISOCIARCOTA y REASOCIARCOTA), TOLERANCIA, EDITARDIRECTRIZM y COLECDIRECTRIZM (varias flechas), referencias externas (ENLAZARX, REFX, UNIRX, DELIMITARX), bloques dinámicos con estados de visibilidad y parámetros de estiramiento y volteo']},
   {v:'3.0',d:'2026-12-07',t:['Capas por presentación: en el Administrador de capas (CAPA) de una presentación aparecen «Ocultar aquí» y «No imprimir aquí», que solo afectan a esa presentación (o a la ventana activa). Así un único Modelo completo da todos los planos','CAPINUT (inutilizar capa designando un objeto; dentro de una ventana solo la oculta en ella), CAPREUT y CAPAVENT']},
   {v:'2.9',d:'2026-12-05',t:['TRAZAR como AutoCAD/ZWCAD: impresora (PDF o impresora de Windows), tamaño de papel, área (presentación, extensión, pantalla, ventana), desfase y centrado, escala o ajustar al papel, orientación y boca abajo, sello de trazado','Configuraciones de página con nombre (plantillas de impresión) y «Anterior trazado»; cada presentación guarda la suya','Tablas de estilos de trazado (.ctb): monochrome, acad, Grayscale, Screening; editor de color, escala de grises, tramado, tipo y grosor de línea por color; importar .ctb de AutoCAD o ZWCAD','VISTAPRELIM: vista preliminar con zoom; ESTILOSTRAZADO: administrador de tablas']},
@@ -2305,7 +2306,7 @@ function inTerm(t,p,tol){const r=-(t.rot||0)*D2R,dx=p[0]-t.x,dy=p[1]-t.y,x=dx*Ma
 function ductNetwork(){
   const D=ents.filter(e=>e.t==='duct'&&vis(e)&&e.pts.length>1),TM=ents.filter(e=>e.t==='term'&&vis(e));
   const par=[],nn=()=>{par.push(par.length);return par.length-1},find=x=>{while(par[x]!==x){par[x]=par[par[x]];x=par[x]}return x},uni=(a,b)=>{a=find(a);b=find(b);if(a!==b)par[a]=b};
-  const info=new Map();
+  const info=new Map(),warn=[];
   for(const d of D){const S=ductSegData(d),cum=[0];S.forEach(g=>cum.push(cum[cum.length-1]+g.L));info.set(d,{S,cum,st:[]})}
   const addSt=(d,s,extra)=>{const I=info.get(d);let st=I.st.find(x=>Math.abs(x.s-s)<1);if(!st){st={s,node:nn()};I.st.push(st)}if(extra)Object.assign(st,extra);return st};
   for(const d of D){const I=info.get(d);I.cum.forEach((c,i)=>addSt(d,c,i===0?{end:0}:i===I.cum.length-1?{end:1}:{vtx:i}))}
@@ -2315,9 +2316,13 @@ function ductNetwork(){
   /* uniones extremo con extremo */
   const endsL=[];for(const d of D){const I=info.get(d);for(const ix of [0,1])endsL.push({d,ix,p:ix?d.pts[d.pts.length-1]:d.pts[0],node:I.st.find(x=>x.end===ix).node})}
   for(let a=0;a<endsL.length;a++)for(let b=a+1;b<endsL.length;b++)if(endsL[a].d!==endsL[b].d&&dist(endsL[a].p,endsL[b].p)<1)uni(endsL[a].node,endsL[b].node);
-  /* terminales en los extremos */
-  const dem=new Map(),used=new Set(),termNode=new Set();
-  for(const t of TM){const tol=50;const hit=endsL.find(x=>inTerm(t,x.p,tol));if(hit){const r=find(hit.node);dem.set(r,(dem.get(r)||0)+(+t.q||0));termNode.add(r);used.add(t)}}
+  /* terminales conectados (físicamente) a un conducto: estación en el punto de conexión */
+  const dem=new Map(),used=new Set(),termNode=new Set(),srcNode=new Map(),auto=[];
+  for(const t of TM){const lk=termLinks(t).filter(c=>c.o.t==='duct'&&info.has(c.o));if(!lk.length)continue;const c=lk[0],I=info.get(c.o),Lt=I.cum[I.cum.length-1];let s0=c.s;if(s0<1)s0=0;else if(s0>Lt-1)s0=Lt;
+    const st=addSt(c.o,s0,null),r=find(st.node);used.add(t);if(TFAM[t.k]&&TFAM[t.k].src){srcNode.set(r,t);continue}dem.set(r,(dem.get(r)||0)+(+t.q||0));if(s0===0||s0===Lt)termNode.add(r)}
+  /* compatibilidad: difusores sin conexión definida apoyados en un extremo de conducto */
+  for(const t of TM){if(used.has(t)||t.cn!==undefined||!(t.k==='DIF'||t.k==='REJ'))continue;const tol=50;const hit=endsL.find(x=>inTerm(t,x.p,tol));if(hit){const r=find(hit.node);dem.set(r,(dem.get(r)||0)+(+t.q||0));termNode.add(r);used.add(t);auto.push([t,hit.d])}}
+  const brk=TM.filter(t=>!used.has(t)&&termBroken(t)).length;if(brk)warn.push(`${brk} elemento(s) tienen la conexión rota (se han alejado de su red o se ha borrado): vuelva a conectarlos con CONECTAR.`);
   /* aristas */
   const E=[];
   for(const d of D){const I=info.get(d);I.st.sort((a,b)=>a.s-b.s);for(let q=0;q<I.st.length-1;q++){const a=I.st[q],b=I.st[q+1];if(b.s-a.s<1e-6)continue;const mid=(a.s+b.s)/2;let seg=0;while(seg<I.S.length-1&&I.cum[seg+1]<mid)seg++;E.push({d,seg,sa:a.s,sb:b.s,u:find(a.node),v:find(b.node)})}}
@@ -2327,13 +2332,14 @@ function ductNetwork(){
   const nodePt=new Map();for(const x of endsL)nodePt.set(find(x.node),x.p);
   const seen=new Set(),comps=[];
   for(const st of adj.keys()){if(seen.has(st))continue;const cs=[],qq=[st];seen.add(st);while(qq.length){const x=qq.pop();cs.push(x);for(const ed of adj.get(x)){const y=ed.u===x?ed.v:ed.u;if(!seen.has(y)){seen.add(y);qq.push(y)}}}comps.push(cs)}
-  const res=[],warn=[];
+  const res=[],src=[];
   for(const cs of comps){
     const total=cs.reduce((a,x)=>a+(dem.get(x)||0),0);if(!(total>0)){warn.push('Hay una red de conductos sin difusores ni rejillas conectados (o sin caudal): no se ha dimensionado.');continue}
+    const sN=cs.find(x=>srcNode.has(x));if(sN!=null){const st=srcNode.get(sN);src.push({t:st,tot:total});if(st.q>0&&Math.abs(total-st.q)>0.1*st.q)warn.push(`La red de ${st.mod||TFAM[st.k].n} suma ${fmtQ(total)} m³/h en terminales y el equipo da ${fmtQ(st.q)} m³/h.`)}
     const cand=cs.filter(x=>adj.get(x).length===1&&!termNode.has(x));
     const score=x=>{const ed=adj.get(x)[0],sec=ed.d.sec[ed.seg];return (nodePt.has(x)&&inEq(nodePt.get(x))?1e12:0)+areaOf(ed.d.kind,sec)};
-    let root=cand.sort((a,b)=>score(b)-score(a))[0];
-    if(root==null){root=cs.slice().sort((a,b)=>Math.max(...adj.get(b).map(e=>areaOf(e.d.kind,e.d.sec[e.seg])))-Math.max(...adj.get(a).map(e=>areaOf(e.d.kind,e.d.sec[e.seg]))))[0];warn.push('Una red no tiene un extremo libre claro para el equipo: se ha tomado el conducto mayor como origen.')}
+    let root=sN!=null?sN:cand.sort((a,b)=>score(b)-score(a))[0];
+    if(sN!=null){}else if(root==null){root=cs.slice().sort((a,b)=>Math.max(...adj.get(b).map(e=>areaOf(e.d.kind,e.d.sec[e.seg])))-Math.max(...adj.get(a).map(e=>areaOf(e.d.kind,e.d.sec[e.seg]))))[0];warn.push('Una red no tiene un extremo libre claro para el equipo: se ha tomado el conducto mayor como origen.')}
     else if(cand.length>1&&!(nodePt.has(root)&&inEq(nodePt.get(root))))warn.push('Una red tiene varios extremos libres; se ha tomado como origen el del conducto mayor. Coloque el extremo de salida del equipo dentro de su símbolo para fijarlo.');
     /* recorrido desde el origen: caudal de cada arista = suma de terminales aguas abajo */
     const order=[],parentE=new Map(),vis2=new Set([root]),stack=[root];
@@ -2342,8 +2348,8 @@ function ductNetwork(){
     for(const [y,pe] of parentE){const ed=pe.ed;ed.Q=sub.get(y)||0;ed.fwd=pe.from===ed.u}
     for(const ed of E)if(cs.includes(ed.u))res.push(ed);
   }
-  const loose=TM.filter(t=>!used.has(t)&&+t.q>0).length;if(loose)warn.push(`${loose} difusor(es) o rejilla(s) con caudal no están conectados a ningún extremo de conducto.`);
-  return {edges:res,warn,info};
+  const loose=TM.filter(t=>!used.has(t)&&+t.q>0&&(t.k==='DIF'||t.k==='REJ')&&!termBroken(t)).length;if(loose)warn.push(`${loose} difusor(es) o rejilla(s) con caudal no están conectados a ningún conducto (use CONECTAR).`);
+  return {edges:res,warn,info,src,auto};
 }
 /* reparte cada conducto en tramos según el caudal y propone secciones */
 function ductProposal(){
@@ -2371,12 +2377,12 @@ function ductProposal(){
     for(let i=0;i<rows.length;i++)if(!(rows[i].Q>0)){const nb=rows.slice(0,i).reverse().find(r=>r.Q>0)||rows.slice(i+1).find(r=>r.Q>0);if(nb)rows[i].nw={...nb.nw}}
     plan.push({d,pts,rows});
   }
-  return {plan,warn:N.warn};
+  return {plan,warn:N.warn,auto:N.auto,src:N.src};
 }
 function applyProposal(P){
   mod();
   for(const {d,pts,rows} of P.plan){const tr=d.tr||[],vm=d.vmax||[];d.pts=pts;d.sec=rows.map(r=>({...r.nw}));d.tr=rows.map((r,i)=>i>0&&rows[i-1].o===r.o?'c':(tr[r.o]||'c'));
-    if(d.vmax)d.vmax=rows.map(r=>vm[r.o]||null);if(rows.length&&rows[0].Q>0)d.q0=rows[0].Q;delete d._bb}
+    if(d.vmax)d.vmax=rows.map(r=>vm[r.o]||null);d.qs=rows.map(r=>r.Q);if(rows.length&&rows[0].Q>0)d.q0=rows[0].Q;delete d._bb}
   after();
 }
 async function cPredim(){
@@ -2391,10 +2397,10 @@ async function cPredim(){
     onDlgClose(()=>fin,()=>res(false));
   });
   if(!ok)return;
-  const P=ductProposal();
+  const P=ductProposal();netAuto(P);
   if(!P.plan.length){msg('No hay conductos con difusores o rejillas conectados. '+(P.warn[0]||''),'e');return}
   let n=0;const rowsH=[];
-  for(const {d,rows} of P.plan){n++;rows.forEach((r,i)=>rowsH.push(`<tr><td>${n}.${i+1}</td><td>${esc(DKIND[d.kind].n)}</td><td style="text-align:right">${fmtQ(r.Q)}</td><td style="text-align:right">${String(r.v).replace('.',',')}</td><td>${esc(ductLabel(d.kind,r.cur))}</td><td><b>${esc(ductLabel(d.kind,r.nw))}</b></td><td style="text-align:right">${r.Q>0?r.vr.toFixed(2).replace('.',','):'—'}</td></tr>`))}
+  for(const {d,rows} of P.plan){n++;rows.forEach((r,i)=>rowsH.push(`<tr><td>${n}.${i+1}</td><td>${esc(DKIND[d.kind].n)}</td><td style="text-align:right">${fmtQ(r.Q)}</td><td style="text-align:right">${String(r.v).replace('.',',')}</td><td>${esc(ductLabel(d.kind,r.cur))}${r.Q>0?` <span style="opacity:.75">(${(r.Q/3600/(areaOf(d.kind,r.cur)/1e6)).toFixed(1).replace('.',',')} m/s)</span>`:''}</td><td><b>${esc(ductLabel(d.kind,r.nw))}</b></td><td style="text-align:right">${r.Q>0?r.vr.toFixed(2).replace('.',','):'—'}</td></tr>`))}
   const ap=await new Promise(res0=>{let fin=false;const res=v=>{if(!fin){fin=true;res0(v)}};
     dialog('Resultado del predimensionado',`${P.warn.length?`<div class="tip" style="color:var(--warn,#e0a030);margin-bottom:.5rem">${P.warn.map(esc).join('<br>')}</div>`:''}
     <div style="max-height:55vh;overflow:auto"><table class="lmt" style="width:100%;border-collapse:collapse"><thead><tr><th>Tramo</th><th>Tipo</th><th>Caudal m³/h</th><th>v máx</th><th>Sección actual</th><th>Propuesta</th><th>v real m/s</th></tr></thead><tbody>${rowsH.join('')}</tbody></table></div>
@@ -2405,19 +2411,25 @@ async function cPredim(){
   if(!ap)return;
   applyProposal(P);msg(`Predimensionado aplicado a ${P.plan.length} conducto(s).`,'c');
 }
+const segQV=(e,i)=>{const Q=e.qs&&e.qs[i];if(!(Q>0))return '';const v=Q/3600/(areaOf(e.kind,e.sec[i])/1e6),vm=segV(e,i);return ` · ${fmtQ(Q)} m³/h, v ${v.toFixed(2).replace('.',',')} m/s${v>vm+0.005?` ¡supera ${String(vm).replace('.',',')}!`:''}`};
+function vMsg(e,i){const t=segQV(e,i);if(t)msg('Tramo '+(i+1)+t.replace(' · ',': '),/supera/.test(t)?'e':'')}
 async function cDuctEdit(pre,pp){
   let e=pre,p=pp||null;
   if(!e){for(;;){const r=await gpick('Designe el tramo de conducto que desea modificar');if(!r)return;if(r.e.t==='duct'){e=r.e;p=r.p;break}msg('Designe un conducto','e')}}
   const D=ductSegData(e);let i=0;if(p){let bd=Infinity;D.forEach((g,j)=>{const d=dSeg(p,[g.a[0],g.a[1],g.b[0],g.b[1]]);if(d<bd){bd=d;i=j}})}
   sel.clear();sel.add(e.id);draw();
   for(;;){
-    const k=await gkw(`${DKIND[e.kind].n}, tramo ${i+1} de ${e.sec.length}: ${ductLabel(e.kind,e.sec[i])}. Indique una opción [Sección/Tipo/tRansición/rótuLo/Unión/Velocidad] <Salir>`,['S','T','R','L','U','V'],null);
+    const k=await gkw(`${DKIND[e.kind].n}, tramo ${i+1} de ${e.sec.length}: ${ductLabel(e.kind,e.sec[i])}${segQV(e,i)}. Indique una opción [Sección/Tipo/tRansición/rótuLo/Unión/Velocidad] <Salir>`,['S','T','R','L','U','V'],null);
     if(k==null)break;
     if(k==='S'){const s2=await askDuctSec(e.kind,e.sec[i]);if(!s2)continue;const a=await gkw('Aplicar a [Tramo/Siguientes/tOdos] <Tramo>',['T','S','O'],'T');mod();
-      const from=a==='O'?0:i,to=a==='T'?i:e.sec.length-1;for(let q=from;q<=to;q++)e.sec[q]={...s2};delete e._bb;draw();continue}
-    if(k==='T'){const nk=await askDuctKind(e.kind);if(!nk)continue;let s2=e.sec[0];if(DKIND[nk].rnd!==DKIND[e.kind].rnd){s2=await askDuctSec(nk,DEF.ds[nk]);if(!s2)continue}mod();e.kind=nk;if(s2!==e.sec[0])e.sec=e.sec.map(()=>({...s2}));delete e._bb;draw();continue}
+      const from=a==='O'?0:i,to=a==='T'?i:e.sec.length-1;for(let q=from;q<=to;q++)e.sec[q]={...s2};delete e._bb;draw();vMsg(e,i);continue}
+    if(k==='T'){const nk=await askDuctKind(e.kind);if(!nk)continue;let part=false;if(i>0&&e.sec.length>1){const a=await gkw('Cambiar el tipo en [Conducto entero/Desde este tramo] <Conducto entero>',['C','D'],'C');if(a==null)continue;part=a==='D'}
+      let s2=e.sec[i];const rch=DKIND[nk].rnd!==DKIND[e.kind].rnd;if(rch){s2=await askDuctSec(nk,DEF.ds[nk]);if(!s2)continue}mod();
+      if(part){const sl=a=>a?a.slice(i):a,e2={...clone(e),pts:e.pts.slice(i).map(p=>p.slice()),sec:e.sec.slice(i).map(x=>({...x})),tr:sl(e.tr),vmax:sl(e.vmax),qs:sl(e.qs)};delete e2.id;delete e2.fit0;delete e2._bb;for(const x of ['tr','vmax','qs'])if(!e2[x])delete e2[x];if(e2.tr)e2.tr[0]='c';
+        e.pts=e.pts.slice(0,i+1);e.sec=e.sec.slice(0,i);for(const x of ['tr','vmax','qs'])if(e[x])e[x]=e[x].slice(0,i);delete e.fit1;delete e._bb;add(e2);e=e2;i=0;sel.clear();sel.add(e.id)}
+      e.kind=nk;if(rch)e.sec=e.sec.map(()=>({...s2}));delete e._bb;draw();vMsg(e,i);continue}
     if(k==='R'){if(i===0){msg('El primer tramo no tiene transición de entrada','e');continue}const t=await gkw('Transición de entrada a este tramo [Centrada/Izquierda recta/Derecha recta] <Centrada>',['C','I','D'],'C');mod();e.tr=e.tr||[];e.tr[i]=t==='I'?'l':t==='D'?'r':'c';delete e._bb;draw();continue}
-    if(k==='V'){const cv=segV(e,i),v=await gnum(`Velocidad máxima del tramo en m/s (0 = la de por defecto, ${String(vDefOf(e.kind)).replace('.',',')} m/s) <${String(cv).replace('.',',')}>`,cv);if(v==null||v<0)continue;const a=await gkw('Aplicar a [Tramo/Siguientes/tOdos] <Tramo>',['T','S','O'],'T');mod();e.vmax=e.vmax||e.sec.map(()=>null);while(e.vmax.length<e.sec.length)e.vmax.push(null);const from=a==='O'?0:i,to=a==='T'?i:e.sec.length-1;for(let q=from;q<=to;q++)e.vmax[q]=v>0?v:null;msg(v>0?`Velocidad máxima ${String(v).replace('.',',')} m/s`:'Velocidad por defecto');continue}
+    if(k==='V'){const cv=segV(e,i),v=await gnum(`Velocidad máxima del tramo en m/s (0 = la de por defecto, ${String(vDefOf(e.kind)).replace('.',',')} m/s) <${String(cv).replace('.',',')}>`,cv);if(v==null||v<0)continue;const a=await gkw('Aplicar a [Tramo/Siguientes/tOdos] <Tramo>',['T','S','O'],'T');mod();e.vmax=e.vmax||e.sec.map(()=>null);while(e.vmax.length<e.sec.length)e.vmax.push(null);const from=a==='O'?0:i,to=a==='T'?i:e.sec.length-1;for(let q=from;q<=to;q++)e.vmax[q]=v>0?v:null;vMsg(e,i);msg(v>0?`Velocidad máxima ${String(v).replace('.',',')} m/s`:'Velocidad por defecto');continue}
     if(k==='L'){mod();e.lbl=e.lbl===false?true:false;msg(e.lbl===false?'Rótulos ocultos':'Rótulos visibles');draw();continue}
     if(k==='U'){const ex=await gkw('¿Qué extremo? [Inicial/Final] <Inicial>',['I','F'],'I');const f=await fitAsk();mod();if(ex==='F')e.fit1=f;else e.fit0=f;draw();continue}
   }
@@ -2454,32 +2466,9 @@ function place(k,sz,rot,p){const M=mul(Tm(p[0],p[1]),Rm(rot*D2R));return symbol(
 /* ---------- elementos terminales (difusores, rejillas) con tamaño y caudal ---------- */
 const TERM={DIF:{n:'Difusor',w:600,h:600},REJ:{n:'Rejilla',w:600,h:150}};
 const fmtQ=q=>Math.round(q).toLocaleString('es-ES');
-function termGeom(e){
-  const w=e.w,h=e.h,L=[],T=[],r=(e.rot||0)*D2R,c=Math.cos(r),s=Math.sin(r),P=(x,y)=>[e.x+x*c-y*s,e.y+x*s+y*c];
-  const box=(a,b)=>{const q=[P(-a,-b),P(a,-b),P(a,b),P(-a,b)];for(let i=0;i<4;i++)L.push(SG(q[i],q[(i+1)%4]))};
-  const a=w/2,b=h/2;box(a,b);
-  if(e.k==='DIF'){const ia=a*.55,ib=b*.55;box(ia,ib);for(const [sx,sy] of [[-1,-1],[1,-1],[1,1],[-1,1]])L.push(SG(P(sx*a,sy*b),P(sx*ia,sy*ib)))}
-  else{const m=Math.min(a,b)*.8;for(const y of [-b/2,0,b/2])L.push(SG(P(-a+m,y),P(a-m,y)))}
-  if(e.lbl!==false){const ext=Math.abs(a*s)+Math.abs(b*c),th=Math.min(150,Math.max(80,Math.max(w,h)*0.17)),lines=[fmt(w)+'x'+fmt(h)];if(e.q>0)lines.push(fmtQ(e.q)+' m³/h');
-    lines.forEach((t,i)=>T.push(T_(e.x,e.y-ext-th*0.9-i*th*1.5,th,t,0,'m')))}
-  return {lines:L,fills:[],texts:T};
-}
 async function askTermSize(k,def){
   for(;;){const t=await gtxt(`${TERM[k].n}: tamaño ancho x alto en mm <${fmt(def.w)}x${fmt(def.h)}>`,`${fmt(def.w)}x${fmt(def.h)}`);if(t==null)return null;
     const mm=String(t).replace(/,/g,'.').match(/^\s*(\d+(?:\.\d+)?)\s*(?:[x×X*]\s*(\d+(?:\.\d+)?))?\s*$/);if(mm&&+mm[1]>0)return {w:+mm[1],h:mm[2]?+mm[2]:+mm[1]};msg('Escriba el tamaño como ancho x alto, por ejemplo 600x600','e')}
-}
-async function cTerm(k){
-  const [label,layer,lc]=SYM[k];ensureLayer(layer,lc);
-  const d=DEF.term[k];const sz=await askTermSize(k,d);if(!sz)return;d.w=sz.w;d.h=sz.h;
-  const q=await gnum(`Caudal de aire en m³/h (0 = sin caudal)`,d.q||0);if(q==null||q<0)return;d.q=q;let rot=0;
-  for(;;){
-    const mk=c=>({t:'term',k,x:c[0],y:c[1],rot,w:d.w,h:d.h,q:d.q,layer});
-    const p=await gp(`Punto de inserción o [Girar 90°/Tamaño/Caudal] <${fmt(d.w)}x${fmt(d.h)}${d.q>0?', '+fmtQ(d.q)+' m³/h':''}, giro ${rot}°> (Intro para terminar)`,{kws:['G','T','C'],enter:true,prev:c=>[mk(c)]});
-    if(p===null)break;if(p==='G'){rot=(rot+90)%360;continue}
-    if(p==='T'){const s2=await askTermSize(k,d);if(s2){d.w=s2.w;d.h=s2.h}continue}
-    if(p==='C'){const q2=await gnum('Caudal de aire en m³/h',d.q||0);if(q2!=null&&q2>=0)d.q=q2;continue}
-    add(mk(p));
-  }
 }
 async function cSym(k){
   const [label,layer,lc]=SYM[k];ensureLayer(layer,lc);
@@ -2504,7 +2493,8 @@ async function cCopy(){
   const b=await gp('Punto base');
   for(;;){
     const d=await gp('Segundo punto (Intro para terminar)',{base:b,enter:true,prev:c=>prevM(s,Tm(c[0]-b[0],c[1]-b[1]))});if(d===null)break;
-    const gm={};for(const e of s){const c=applyM(clone(e),Tm(d[0]-b[0],d[1]-b[1]));if(c.g){gm[c.g]=gm[c.g]||ngid++;c.g=gm[c.g]}add(c)}
+    const gm={},im=new Map(),nw=[];for(const e of s){const c=applyM(clone(e),Tm(d[0]-b[0],d[1]-b[1]));if(c.g){gm[c.g]=gm[c.g]||ngid++;c.g=gm[c.g]}add(c);im.set(e.id,c.id);nw.push(c)}
+    for(const c of nw)if(c.t==='term'&&c.cn)c.cn=c.cn.map(id=>im.get(id)??id);
   }
 }
 async function cRotate(){
@@ -4220,6 +4210,247 @@ async function cMleaderAlign(){const l=await gsel('Designe las directrices que s
 function cOle(){dialog('Objeto OLE',`<p style="margin:0">El navegador no puede incrustar objetos OLE de Windows. Puede usar en su lugar:</p><div style="display:flex;gap:.5rem;margin-top:.6rem;flex-wrap:wrap"><button type="button" class="btn" data-o="ENLAZARIMG">Imagen</button><button type="button" class="btn" data-o="TABLA">Tabla (pegue desde Excel)</button><button type="button" class="btn" data-o="VINCULODATOS">Tabla vinculada a CSV</button><button type="button" class="btn" data-o="PDFENLAZA">Página de PDF</button></div>`,[['Cerrar',null,true]]);$('#dlgB').onclick=ev=>{const b=ev.target.closest('[data-o]');if(b){dlg.close();run(b.dataset.o)}}}
 try{const d=JSON.parse(localStorage.getItem('cadclima.dens')||'null');if(Array.isArray(d)&&d.length)DENS.splice(0,DENS.length,...d)}catch(e){}
 
+/* =====================================================================
+   MÓDULO DE CÁLCULO HVAC: catálogo de equipos y difusión, conexión de
+   elementos terminales a redes (conductos y tuberías) y comprobación
+   ===================================================================== */
+/* familias de elementos terminales */
+const TFAM={
+  DIF:{n:'Difusor',air:1,net:'duct'},REJ:{n:'Rejilla',air:1,net:'duct'},
+  EQ:{n:'Equipo de aire (unidad de conductos)',air:1,src:1,pow:1,net:'duct'},
+  FC:{n:'Fan coil',air:1,src:1,pow:1,wat:1,net:'both'},UTA:{n:'UTA / climatizador',air:1,src:1,pow:1,wat:1,net:'both'},
+  AER:{n:'Aerotermo',air:1,pow:1,wat:1,net:'pipe'},BAT:{n:'Batería de agua',pow:1,wat:1,net:'pipe'}};
+Object.assign(TERM,{EQ:{n:'Equipo de aire',w:1100,h:730},FC:{n:'Fan coil',w:900,h:500},UTA:{n:'UTA',w:2000,h:900},AER:{n:'Aerotermo',w:600,h:600},BAT:{n:'Batería de agua',w:800,h:300}});
+Object.assign(SYM,{EQ:['Equipo de aire','EQUIPOS',6],FC:['Fan coil','EQUIPOS',6],UTA:['UTA','EQUIPOS',6],AER:['Aerotermo','EQUIPOS',6],BAT:['Batería de agua','EQUIPOS',6]});
+for(const k of ['EQ','FC','UTA','AER','BAT'])if(!DEF.term[k])DEF.term[k]={w:TERM[k].w,h:TERM[k].h,q:0,pf:0,pc:0,dt:5};
+
+/* fabricantes: web y búsqueda de fichas (conexión preparada) */
+const BRANDS=[
+  {n:'Madel',url:'https://www.madel.com/',f:'Difusión'},{n:'Koolair',url:'https://www.koolair.com/',f:'Difusión'},{n:'Airzone',url:'https://www.airzone.es/',f:'Difusión motorizada y control'},
+  {n:'Daikin',url:'https://www.daikin.es/',f:'Equipos'},{n:'Mitsubishi Electric',url:'https://www.mitsubishielectric.es/',f:'Equipos'},{n:'Midea',url:'https://www.midea.es/',f:'Equipos'},{n:'Airlan',url:'https://www.airlan.es/',f:'Fan coils, UTAs, enfriadoras'}];
+const brandOf=n=>BRANDS.find(b=>b.n.toLowerCase()===String(n||'').toLowerCase());
+const fichaURL=c=>c.url||('https://www.google.com/search?q='+encodeURIComponent(`${c.b||''} ${c.m||''} ficha técnica pdf`.trim()));
+function openWeb(u){try{window.open(u,'_blank','noopener')}catch(e){msg('No se pudo abrir la web','e')}}
+
+/* ---------- primera tanda del catálogo (valores orientativos: comprobar siempre en la ficha del fabricante) ---------- */
+const CAT0=(()=>{const L=[];let n=0;const P=(o)=>L.push({id:'b'+(n++),...o});
+  /* Madel DCG: difusor circular de conos regulables. Tamaño = cuello; caudales del catálogo Madel */
+  for(const [d,a,b] of [[200,340,660],[250,530,795],[315,835,1615],[350,1035,2175]])P({fam:'DIF',b:'Madel',s:'DCG',m:'DCG '+d,shp:'c',w:Math.round(d*1.9/10)*10,h:Math.round(d*1.9/10)*10,cu:d,qmin:a,qmax:b,qnom:Math.round((a+b)/2/10)*10,url:'https://www.madel.com/wp-content/uploads/2015/09/23-ES-MADEL-DCG-difusores-conos-regulables.pdf'});
+  /* Madel AX6: rotacional circular de lamas regulables */
+  for(const [d,a,b] of [[250,529,985],[315,853,1285],[400,1360,2200],[500,2000,3000]])P({fam:'DIF',b:'Madel',s:'AX6',m:'AX6 '+d,shp:'c',w:Math.round(d*1.6/10)*10,h:Math.round(d*1.6/10)*10,cu:d,qmin:a,qmax:b,qnom:Math.round((a+b)/2/10)*10,url:'https://www.madel.com/wp-content/uploads/2015/09/22-ES-MADEL-AX6-difusores-rotacionales-regulables.pdf'});
+  P({fam:'DIF',b:'Madel',s:'OTO-S',m:'OTO-S 600',w:595,h:595,qmin:357,qmax:580,qnom:470,url:'https://www.madel.com/'});
+  /* Koolair DF-RO: rotacional de lama móvil; caudal entre 30 y 40 dB(A) */
+  for(const [t,pl,a,b] of [[36,623,615,880],[40,670,755,1080],[48,794,905,1290]])P({fam:'DIF',b:'Koolair',s:'DF-RO',m:'DF-RO-'+t,w:pl,h:pl,qmin:a,qmax:b,qnom:Math.round((a+b)/2/10)*10,url:'https://www.koolair.com/wp-content/uploads/2015/11/DF-RO.pdf'});
+  /* Airzone: rejillas motorizadas (caudal según su catálogo; usar Ficha) */
+  for(const [w,h] of [[200,100],[300,100],[300,150],[400,100],[400,150],[450,200],[600,100],[600,150],[800,100]])P({fam:'REJ',b:'Airzone',s:'RINT',m:`RINT ${w}x${h}`,w,h,url:'https://www.airzone.es/'});
+  /* Mitsubishi Electric PEAD-M (R32): caudal baja/media/alta, presión disponible 35/50/70/100/150 Pa */
+  for(const [m,pf,pc,q1,q,q2,W] of [[35,3.6,4.1,600,720,840,900],[50,5.0,6.0,720,870,1020,900],[60,6.1,7.0,870,1080,1260,1100],[71,7.1,8.0,1050,1260,1500,1100],[100,9.5,11.2,1440,1740,2040,1400],[125,12.5,14.0,1770,2130,2520,1400],[140,13.4,15.0,1920,2340,2760,1600]])
+    P({fam:'EQ',b:'Mitsubishi Electric',s:'PEAD-M',m:`PEAD-M${m}JA2`,w:W,h:732,qmin:q1,qnom:q,qmax:q2,pf,pc,pd:50,pdmax:150,url:'https://www.mitsubishielectric.es/'});
+  /* Daikin FBA-A (Sky Air): presión disponible nominal 30-50 Pa, hasta 150 Pa */
+  for(const [m,pf,pc,q,q2,pd,W] of [[35,3.4,4.0,750,900,30,700],[50,5.0,5.5,750,900,30,700],[60,5.7,7.0,750,900,30,1000],[71,6.8,7.5,900,1080,30,1000],[100,9.5,10.8,1560,1740,40,1400],[125,12.1,13.5,1740,2040,50,1400],[140,13.4,15.5,1740,2040,50,1400]])
+    P({fam:'EQ',b:'Daikin',s:'FBA-A',m:`FBA${m}A`,w:W,h:800,qnom:q,qmax:q2,pf,pc,pd,pdmax:150,url:'https://www.daikin.es/'});
+  /* Midea conductos split MTI y conducto media presión MIH (VRF) */
+  for(const [m,pf,pc,q1,q,q2,pd] of [['MTIU-35(12)N8Q',3.52,3.81,350,500,660,60],['MTIU-52(18)N8Q',5.28,5.57,420,670,870,100],['MTI-71(24)N8Q',7.03,7.62,610,930,1200,160]])
+    P({fam:'EQ',b:'Midea',s:'MTI',m,w:900,h:450,qmin:q1,qnom:q,qmax:q2,pf,pc,pdmax:pd,url:'https://www.midea.es/'});
+  for(const [m,pf,q1,q,q2] of [[22,2.2,367,400,467],[36,3.6,415,455,535],[45,4.5,495,538,623],[71,7.1,822,904,1068],[90,9.0,1030,1128,1323],[112,11.2,1417,1550,1817],[140,14,1568,1703,1971],[160,16,1776,1871,2160]])
+    P({fam:'EQ',b:'Midea',s:'MIH-T2 (VRF)',m:`MIH${m}T2N18`,w:m>=90?1200:900,h:650,qmin:q1,qnom:q,qmax:q2,pf,pdmax:160,url:'https://www.midea.es/wp-content/uploads/2023/04/26FPM_ES_Conductos-Media-Presion.pdf'});
+  /* genéricos: rejillas (caudal para 2,5 m/s eficaces con 70 % de área libre) y fan coils, aerotermos y baterías */
+  for(const [w,h] of [[200,100],[300,100],[300,150],[400,150],[500,150],[600,150],[600,200],[800,200],[1000,300]]){const q=Math.round(w*h/1e6*0.7*2.5*3600/10)*10;P({fam:'REJ',gen:1,b:'Genérico',s:'Rejilla',m:`Rejilla ${w}x${h}`,w,h,qnom:Math.round(q*0.8/10)*10,qmax:q})}
+  for(const [s,q1,q2] of [[600,300,700]])P({fam:'DIF',gen:1,b:'Genérico',s:'Rotacional',m:'Difusor rotacional 600',w:595,h:595,qmin:q1,qmax:q2,qnom:500});
+  for(const [pf,pc,q,W] of [[2,2.5,350,800],[3,3.8,500,900],[4,5,650,1000],[6,7.5,1000,1200],[8,10,1350,1400],[10,12.5,1700,1500]])P({fam:'FC',gen:1,b:'Genérico',s:'Fan coil conductos',m:`Fan coil ${pf} kW`,w:W,h:550,qnom:q,pf,pc,dt:5,pdmax:50});
+  for(const [pc,q] of [[10,1500],[20,2800],[30,4000]])P({fam:'AER',gen:1,b:'Genérico',s:'Aerotermo',m:`Aerotermo ${pc} kW`,w:600,h:600,qnom:q,pc,dt:10});
+  return L})();
+let CATU=[];try{CATU=JSON.parse(localStorage.getItem('cadclima.hvacdb')||'[]')}catch(e){CATU=[]}
+const catSave=()=>{try{localStorage.setItem('cadclima.hvacdb',JSON.stringify(CATU))}catch(e){msg('No se pudo guardar el catálogo','e')}};
+const catAll=()=>[...CAT0,...CATU];
+const hnum=(v,d=1)=>v==null||v===''?'—':(+v).toLocaleString('es-ES',{maximumFractionDigits:d});
+function catData(c){const f=TFAM[c.fam]||{},o=[];
+  if(c.fam==='DIF'||c.fam==='REJ'){o.push((c.shp==='c'?'Ø cuello '+c.cu:c.w+'x'+c.h)+' mm');if(c.qmin||c.qmax)o.push(`${hnum(c.qmin,0)}–${hnum(c.qmax,0)} m³/h`);else if(c.qnom)o.push(hnum(c.qnom,0)+' m³/h');else o.push('caudal: ver ficha')}
+  else{if(c.pf)o.push('Frío '+hnum(c.pf)+' kW');if(c.pc)o.push('Calor '+hnum(c.pc)+' kW');if(f.air&&c.qnom)o.push(hnum(c.qnom,0)+' m³/h');if(c.pd||c.pdmax)o.push('Pdisp '+(c.pd?c.pd+'/':'')+(c.pdmax||'')+' Pa');if(f.wat)o.push('ΔT '+(c.dt||5)+' K')}
+  return o.join(' · ')}
+
+/* ---------- conexión física de terminales a redes ---------- */
+const termCanNet=(t,o)=>{const f=TFAM[t.k];if(!f)return false;if(o.t==='duct')return f.net==='duct'||f.net==='both';if(o.t==='pline')return f.net==='pipe'||f.net==='both';return false};
+function nearOnPath(P,p){let best=null,cum=0;for(let i=0;i<P.length-1;i++){const a=P[i],b=P[i+1],L=dist(a,b);if(L<1e-9)continue;const ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L;let t=(p[0]-a[0])*ux+(p[1]-a[1])*uy;t=Math.max(0,Math.min(L,t));const q=[a[0]+ux*t,a[1]+uy*t],d=dist(p,q);if(!best||d<best.d)best={p:q,d,s:cum+t,seg:i};cum+=L}return best}
+const linkLim=(t,o,seg)=>Math.max(t.w,t.h)/2+(o.t==='duct'?((o.sec[seg]||o.sec[0]||{w:300}).w/2+1500):3000);
+/* conexiones válidas (destino existe, visible, compatible y cerca) */
+function termLinks(t,pool){pool=pool||(model.includes(t)?model:ents);const out=[];
+  for(const id of (t.cn||[])){const o=pool.find(x=>x.id===id);if(!o||(o.t!=='duct'&&o.t!=='pline')||!o.pts||o.pts.length<2||!vis(o)||!termCanNet(t,o))continue;
+    const r=nearOnPath(o.pts,[t.x,t.y]);if(!r||r.d>linkLim(t,o,r.seg))continue;out.push({o,...r})}
+  return out}
+const termBroken=t=>(t.cn||[]).length>termLinks(t).length;
+function linkTo(t,o){const r=nearOnPath(o.pts,[t.x,t.y]);if(!r||r.d>linkLim(t,o,r.seg))return false;
+  const keep=(t.cn||[]).filter(id=>{const x=ents.find(e=>e.id===id);return x&&x.t!==o.t&&x.id!==o.id});t.cn=[...keep,o.id];delete t._bb;return true}
+/* conexión automática al insertar: conducto bajo el punto o tubería cercana */
+function autoLink(t){const f=TFAM[t.k];if(!f)return null;let o=null;
+  if(f.net!=='pipe'){const h=ductAt([t.x,t.y]);if(h)o=h.e;else{const D=ents.filter(e=>e.t==='duct'&&vis(e)&&e.pts.length>1);for(const d of D){const n=d.pts.length;if(inTerm(t,d.pts[0],50)||inTerm(t,d.pts[n-1],50)){o=d;break}}}}
+  if(!o&&f.wat){let bd=Infinity;for(const e of ents){if(e.t!=='pline'||!vis(e)||e.layer!=='TUBERIAS')continue;const r=nearOnPath(e.pts,[t.x,t.y]);if(r&&r.d<bd&&r.d<=linkLim(t,e,r.seg)){bd=r.d;o=e}}}
+  if(o&&linkTo(t,o))return o;return null}
+
+/* ---------- símbolo del terminal ---------- */
+const circPts=(cx,cy,R,n=20)=>Array.from({length:n},(_,i)=>[cx+R*Math.cos(i/n*2*Math.PI),cy+R*Math.sin(i/n*2*Math.PI)]);
+function termGeom(e){
+  const w=e.w,h=e.h,L=[],F=[],T=[],r=(e.rot||0)*D2R,c=Math.cos(r),s=Math.sin(r),P=(x,y)=>[e.x+x*c-y*s,e.y+x*s+y*c];
+  const box=(a,b)=>{const q=[P(-a,-b),P(a,-b),P(a,b),P(-a,b)];for(let i=0;i<4;i++)L.push(SG(q[i],q[(i+1)%4]))};
+  const ring=(R,n=24)=>{const q=circPts(0,0,R,n).map(p=>P(p[0],p[1]));for(let i=0;i<n;i++)L.push(SG(q[i],q[(i+1)%n]))};
+  const a=w/2,b=h/2,k=e.k,tx=(t,hh)=>T.push(T_(e.x,e.y,hh||Math.min(Math.min(a,b)*0.5,220),t,readable(r),'m'));
+  if(k==='DIF'){if(e.shp==='c'){ring(a);ring(a*.6);ring(a*.25,16)}else{const ia=a*.55,ib=b*.55;box(a,b);box(ia,ib);for(const [sx,sy] of [[-1,-1],[1,-1],[1,1],[-1,1]])L.push(SG(P(sx*a,sy*b),P(sx*ia,sy*ib)))}}
+  else if(k==='REJ'){box(a,b);const m=Math.min(a,b)*.8;for(const y of [-b/2,0,b/2])L.push(SG(P(-a+m,y),P(a-m,y)))}
+  else if(k==='EQ'){box(a,b);L.push(SG(P(-a,b*.62),P(a,b*.62)));tx('UI')}
+  else if(k==='FC'){box(a,b);L.push(SG(P(-a,-b*.62),P(a,-b*.62)));tx('FC')}
+  else if(k==='UTA'){box(a,b);for(const x of [-a*.5,a*.5])L.push(SG(P(x,-b),P(x,b)));L.push(SG(P(-a*.5,-b),P(-a,b)),SG(P(-a*.5,b),P(-a,-b)));tx('UTA')}
+  else if(k==='AER'){box(a,b);ring(Math.min(a,b)*.75);tx('AE',Math.min(a,b)*.4)}
+  else if(k==='BAT'){box(a,b);const n=6,q=[];for(let i=0;i<=n;i++)q.push(P(-a*.8+1.6*a*i/n,(i%2?1:-1)*b*.5));for(let i=0;i<n;i++)L.push(SG(q[i],q[i+1]))}
+  /* conexión: punto macizo sobre el eje de la red + anillo + cuello hasta el elemento; sin conexión: círculo hueco (y aspa si la conexión se ha roto) */
+  if(S.connSym!==false&&TFAM[k]){const rr=Math.max(40,Math.min(120,Math.min(w,h)*.12));const lk=termLinks(e);
+    if(lk.length){for(const x of lk){const p=x.p;if(x.d>rr)L.push(SG([e.x,e.y],p));F.push(circPts(p[0],p[1],rr,16));const q=circPts(p[0],p[1],rr*1.7,20);q.o=1;F.push(q);F.push(circPts(e.x,e.y,rr*.55,12))}}
+    else{const q=circPts(e.x,e.y,rr,16);q.o=1;F.push(q);if((e.cn||[]).length){const d=rr*.75;L.push(SG([e.x-d,e.y-d],[e.x+d,e.y+d]),SG([e.x-d,e.y+d],[e.x+d,e.y-d]))}}}
+  if(e.lbl!==false){const ext=Math.abs(a*s)+Math.abs(b*c),th=Math.min(150,Math.max(80,Math.max(w,h)*0.17)),lines=[];
+    if(k==='DIF'||k==='REJ'){lines.push(e.mod||(e.shp==='c'?'Ø'+fmt(e.cu||w):fmt(w)+'x'+fmt(h)));if(e.q>0)lines.push(fmtQ(e.q)+' m³/h')}
+    else{if(e.mod)lines.push(e.mod);const P2=[];if(e.pf>0)P2.push('F '+hnum(e.pf)+' kW');if(e.pc>0)P2.push('C '+hnum(e.pc)+' kW');if(P2.length)lines.push(P2.join(' / '));
+      if(TFAM[k].air&&e.q>0)lines.push(fmtQ(e.q)+' m³/h');if(TFAM[k].wat){const pw=Math.max(+e.pf||0,+e.pc||0);if(pw>0)lines.push(fmtQ(pw*860/(e.dt||5))+' l/h agua')}}
+    lines.forEach((t,i)=>T.push(T_(e.x,e.y-ext-th*0.9-i*th*1.5,th,t,0,'m')))}
+  return {lines:L,fills:F,texts:T};
+}
+
+/* ---------- inserción de terminales (a mano o desde el catálogo) ---------- */
+async function cTerm(k,pre){
+  const [label,layer,lc]=SYM[k];ensureLayer(layer,lc);const f=TFAM[k];
+  const d=DEF.term[k]||(DEF.term[k]={w:TERM[k].w,h:TERM[k].h,q:0});let extra={};
+  if(pre){d.w=pre.w||d.w;d.h=pre.h||d.h;d.q=pre.qnom!=null?pre.qnom:(pre.qmax||0);if(pre.pf!=null)d.pf=pre.pf;if(pre.pc!=null)d.pc=pre.pc;if(pre.dt)d.dt=pre.dt;
+    extra={mod:pre.m,cat:{id:pre.id,b:pre.b,s:pre.s,m:pre.m,url:pre.url||'',qmin:pre.qmin,qmax:pre.qmax,pd:pre.pd,pdmax:pre.pdmax},shp:pre.shp,cu:pre.cu};
+    if(!d.q&&f.air&&k!=='EQ'){const q=await gnum(`${pre.m}: caudal de aire en m³/h (la ficha da el rango; 0 = sin caudal)`,0);if(q==null||q<0)return;d.q=q}}
+  else{const sz=await askTermSize(k,d);if(!sz)return;d.w=sz.w;d.h=sz.h;
+    if(f.air){const q=await gnum(`Caudal de aire en m³/h (0 = sin caudal)`,d.q||0);if(q==null||q<0)return;d.q=q}else d.q=0;
+    if(f.pow){const pf=await gnum('Potencia frigorífica en kW (0 = no tiene)',d.pf||0);if(pf==null||pf<0)return;d.pf=pf;const pc=await gnum('Potencia calorífica en kW (0 = no tiene)',d.pc||0);if(pc==null||pc<0)return;d.pc=pc}
+    if(f.wat){const dt=await gnum('Salto térmico del agua en K',d.dt||5);if(!(dt>0))return;d.dt=dt}}
+  let rot=0,nc=0;
+  for(;;){
+    const mk=c=>{const o={t:'term',k,x:c[0],y:c[1],rot,w:d.w,h:d.h,q:d.q,layer,...clone(extra)};if(f.pow){o.pf=d.pf||0;o.pc=d.pc||0}if(f.wat)o.dt=d.dt||5;for(const x in o)if(o[x]===undefined)delete o[x];return o};
+    const p=await gp(`Punto de inserción o [Girar 90°/Tamaño/Caudal] <${fmt(d.w)}x${fmt(d.h)}${d.q>0?', '+fmtQ(d.q)+' m³/h':''}, giro ${rot}°> (Intro para terminar)`,{kws:['G','T','C'],enter:true,prev:c=>[mk(c)]});
+    if(p===null)break;if(p==='G'){rot=(rot+90)%360;continue}
+    if(p==='T'){const s2=await askTermSize(k,d);if(s2){d.w=s2.w;d.h=s2.h}continue}
+    if(p==='C'){const q2=await gnum('Caudal de aire en m³/h',d.q||0);if(q2!=null&&q2>=0)d.q=q2;continue}
+    const o=add(mk(p));const tg=autoLink(o);if(tg){nc++;msg(`${label} conectado ${tg.t==='duct'?'al conducto':'a la tubería'}`)}else if(f.net!=='pipe')msg(`${label} sin conectar: colóquelo sobre un conducto o use CONECTAR`);
+  }
+}
+
+/* ---------- CONECTAR / DESCONECTAR ---------- */
+async function cConnect(){
+  const m=await gkw('Conectar [Designar elementos/Automático] <Designar elementos>',['D','A'],'D');if(m==null)return;
+  if(m==='A'){mod();let n=0;for(const t of ents)if(t.t==='term'&&vis(t)&&TFAM[t.k]&&!termLinks(t).length&&autoLink(t))n++;after();msg(n?`${n} elemento(s) conectado(s) a su conducto o tubería`:'No se ha encontrado ningún elemento sin conectar encima de un conducto o junto a una tubería',n?'c':'');return}
+  const s=await gsel('Designe los difusores, rejillas o equipos que va a conectar');if(!s)return;const tms=s.filter(e=>e.t==='term'&&TFAM[e.k]);if(!tms.length){msg('No ha designado elementos terminales','e');return}
+  let o;for(;;){const r=await gpick('Designe el conducto o la tubería a la que se conectan');if(!r)return;if(r.e.t==='duct'||r.e.t==='pline'){o=r.e;break}msg('Designe un conducto o una tubería (polilínea)','e')}
+  mod();let ok=0,far=0,bad=0;for(const t of tms){if(!termCanNet(t,o)){bad++;continue}if(linkTo(t,o))ok++;else far++}
+  after();const w=[];if(far)w.push(`${far} demasiado lejos (acérquelos)`);if(bad)w.push(`${bad} no se pueden conectar a ${o.t==='duct'?'un conducto':'una tubería'}`);
+  msg(`${ok} elemento(s) conectado(s)`+(w.length?'. '+w.join('; '):''),ok?'c':'e');
+  if(o.t==='pline'&&o.layer!=='TUBERIAS')msg('Aviso: la polilínea no está en la capa TUBERIAS','e');
+}
+async function cDisconnect(){
+  const s=await gsel('Designe los elementos que va a desconectar');if(!s)return;const tms=s.filter(e=>e.t==='term');if(!tms.length){msg('No ha designado elementos terminales','e');return}
+  const k=await gkw('Desconectar de [Todas las redes/Conductos/tUberías] <Todas>',['T','C','U'],'T');if(k==null)return;mod();
+  for(const t of tms){t.cn=(t.cn||[]).filter(id=>{if(k==='T')return false;const o=ents.find(x=>x.id===id);return o&&(k==='C'?o.t!=='duct':o.t!=='pline')});delete t._bb}
+  after();msg(`${tms.length} elemento(s) desconectado(s)`,'c');
+}
+async function cConnSym(){S.connSym=S.connSym===false;saveS();draw();msg(S.connSym?'Símbolos de conexión visibles':'Símbolos de conexión ocultos')}
+
+/* ---------- COMPROBARRED: caudal y velocidad real de cada tramo con las secciones actuales ---------- */
+function netAuto(N){if(N.auto&&N.auto.length){mod();for(const [t,d] of N.auto)t.cn=[d.id];msg(`${N.auto.length} difusor(es)/rejilla(s) en extremos de conducto conectados automáticamente`)}}
+async function cCheckNet(){
+  const N=ductNetwork();netAuto(N);const by=new Map();
+  for(const ed of N.edges){const k=ed.d.id+'|'+ed.seg;const o=by.get(k);if(!o||(ed.Q||0)>o.Q)by.set(k,{d:ed.d,seg:ed.seg,Q:ed.Q||0})}
+  if(!by.size){msg('No hay redes de conductos con caudal. '+(N.warn[0]||''),'e');return}
+  const rows=[...by.values()].sort((a,b)=>a.d.id-b.d.id||a.seg-b.seg);let bad=0,dn=0,last=null;const H=[];
+  mod();for(const r of rows){const d=r.d;d.qs=d.qs&&d.qs.length===d.sec.length?d.qs:d.sec.map(()=>0);d.qs[r.seg]=r.Q}
+  for(const r of rows){if(r.d!==last){dn++;last=r.d}const sc=r.d.sec[r.seg],A=areaOf(r.d.kind,sc)/1e6,v=r.Q>0&&A>0?r.Q/3600/A:0,vm=segV(r.d,r.seg),ko=v>vm+0.005;if(ko)bad++;
+    H.push(`<tr${ko?' style="color:#e05050"':''}><td>${dn}.${r.seg+1}</td><td>${esc(DKIND[r.d.kind].n)}</td><td>${esc(ductLabel(r.d.kind,sc))}</td><td style="text-align:right">${fmtQ(r.Q)}</td><td style="text-align:right"><b>${v.toFixed(2).replace('.',',')}</b></td><td style="text-align:right">${String(vm).replace('.',',')}</td><td>${r.Q>0?(ko?'Supera':'Correcto'):'Sin caudal'}</td></tr>`)}
+  const S2=N.src.map(x=>`<div>Red de <b>${esc(x.t.mod||TFAM[x.t.k].n)}</b>: terminales ${fmtQ(x.tot)} m³/h${x.t.q>0?`, equipo ${fmtQ(x.t.q)} m³/h`:''}</div>`).join('');
+  await new Promise(res0=>{let fin=false;const res=v=>{if(!fin){fin=true;res0(v)}};
+    dialog('Comprobación de la red de conductos',`${N.warn.length?`<div class="tip" style="color:var(--warn,#e0a030);margin-bottom:.5rem">${N.warn.map(esc).join('<br>')}</div>`:''}${S2?`<div style="margin-bottom:.5rem">${S2}</div>`:''}
+    <div style="max-height:55vh;overflow:auto"><table class="lmt" style="width:100%;border-collapse:collapse"><thead><tr><th>Tramo</th><th>Tipo</th><th>Sección</th><th>Caudal m³/h</th><th>v real m/s</th><th>v máx</th><th>Estado</th></tr></thead><tbody>${H.join('')}</tbody></table></div>
+    <p class="tip" style="margin:.5rem 0 0">${bad?`<b>${bad} tramo(s) superan su velocidad máxima.</b> Cámbielos con EDITCONDUCTO (doble clic) o use PREDIMENSIONAR.`:'Todos los tramos cumplen su velocidad máxima.'} Las medidas, el tipo, el material y la velocidad máxima de cada tramo se cambian con EDITCONDUCTO.</p>`,
+    [['Cerrar',()=>res(0),true]],true);onDlgClose(()=>fin,()=>res(0))});
+  after();
+}
+
+/* ---------- CATÁLOGO ---------- */
+let CATF={fam:'',b:'',q:''};
+const famOpts=(sel,all)=>(all?`<option value="">Todas las familias</option>`:'')+Object.entries(TFAM).map(([k,f])=>`<option value="${k}" ${sel===k?'selected':''}>${esc(f.n)}</option>`).join('');
+function catRowsHTML(){const q=CATF.q.trim().toLowerCase();
+  const L=catAll().filter(c=>(!CATF.fam||c.fam===CATF.fam)&&(!CATF.b||c.b===CATF.b)&&(!q||(`${c.b} ${c.s} ${c.m}`).toLowerCase().includes(q)));
+  if(!L.length)return `<tr><td colspan="5" style="padding:.8rem">No hay elementos con ese filtro. Puede añadirlos con «Añadir equipo».</td></tr>`;
+  return L.slice(0,400).map(c=>`<tr><td>${esc(TFAM[c.fam].n)}${c.gen?' <i>(genérico)</i>':''}${c.user?' <i>(suyo)</i>':''}</td><td>${esc(c.b||'')}</td><td><b>${esc(c.m||'')}</b></td><td>${esc(catData(c))}</td><td style="white-space:nowrap"><button class="btn" data-ins="${c.id}">Insertar</button> <button class="btn" data-web="${c.id}" title="Abre la ficha o la busca en la web del fabricante">Ficha</button>${c.user?` <button class="btn" data-ed="${c.id}">Editar</button> <button class="btn dan" data-del="${c.id}">Borrar</button>`:''}</td></tr>`).join('')}
+function catDialog(){return new Promise(res0=>{let fin=false;const res=v=>{if(!fin){fin=true;res0(v)}};
+  const brands=[...new Set(catAll().map(c=>c.b).filter(Boolean))].sort();
+  dialog('Catálogo de difusión y equipos',`<div class="row" style="gap:.5rem;flex-wrap:wrap;margin-bottom:.5rem">
+    <select id="cfF" class="inp" style="width:auto">${famOpts(CATF.fam,true)}</select>
+    <select id="cfB" class="inp" style="width:auto"><option value="">Todas las marcas</option>${brands.map(b=>`<option ${CATF.b===b?'selected':''}>${esc(b)}</option>`).join('')}</select>
+    <input id="cfQ" class="inp" style="width:12rem" placeholder="Buscar modelo…" value="${esc(CATF.q)}">
+    <button class="btn" id="cfAdd">Añadir equipo</button><button class="btn" id="cfWeb">Webs de fabricantes</button><button class="btn" id="cfImp">Importar CSV</button><button class="btn" id="cfExp">Exportar CSV</button></div>
+    <div style="max-height:52vh;overflow:auto"><table class="lmt" style="width:100%;border-collapse:collapse"><thead><tr><th>Familia</th><th>Marca</th><th>Modelo</th><th>Datos</th><th></th></tr></thead><tbody id="cfT">${catRowsHTML()}</tbody></table></div>
+    <p class="tip" style="margin:.5rem 0 0">Primera tanda cargada. Los datos son orientativos: compruébelos con «Ficha» antes de cerrar el cálculo. Lo que añada se guarda en este equipo y sirve para todos sus planos.</p>`,
+    [['Cerrar',()=>res(null),true]],true);
+  const B=$('#dlgB'),upd=()=>{CATF.fam=$('#cfF').value;CATF.b=$('#cfB').value;CATF.q=$('#cfQ').value;$('#cfT').innerHTML=catRowsHTML()};
+  B.oninput=ev=>{if(ev.target.id==='cfQ')upd()};B.onchange=ev=>{if(ev.target.id==='cfF'||ev.target.id==='cfB')upd()};
+  B.onclick=ev=>{const t=ev.target.closest('button');if(!t)return;const g=id=>catAll().find(c=>c.id===id),go=v=>{dlg.close();res(v)};
+    if(t.dataset.ins)go({ins:g(t.dataset.ins)});else if(t.dataset.web){openWeb(fichaURL(g(t.dataset.web)))}
+    else if(t.dataset.ed)go({add:g(t.dataset.ed)});
+    else if(t.dataset.del){const i=CATU.findIndex(c=>c.id===t.dataset.del);if(i>=0){CATU.splice(i,1);catSave();upd()}}
+    else if(t.id==='cfAdd')go({add:{}});else if(t.id==='cfWeb')go({webs:1});else if(t.id==='cfImp')go({imp:1});else if(t.id==='cfExp')go({exp:1})};
+  onDlgClose(()=>fin,()=>res(null))})}
+function websDialog(){return new Promise(res0=>{let fin=false;const res=v=>{if(!fin){fin=true;res0(v)}};
+  dialog('Webs de fabricantes',`<p class="tip" style="margin:0 0 .5rem">Abra la web del fabricante o busque la ficha técnica de un modelo. Con los datos de la ficha, añádalo con «Añadir equipo».</p>
+    <label class="pr"><span>Modelo a buscar</span><input id="wbQ" class="inp" placeholder="p. ej. PEAD-M71JA2"></label>
+    <table class="lmt" style="width:100%;border-collapse:collapse;margin-top:.4rem"><tbody>${BRANDS.map((b,i)=>`<tr><td><b>${esc(b.n)}</b></td><td>${esc(b.f)}</td><td style="white-space:nowrap"><button class="btn" data-wo="${i}">Abrir web</button> <button class="btn" data-ws="${i}">Buscar ficha</button></td></tr>`).join('')}</tbody></table>`,
+    [['Volver',()=>res(1),true]]);
+  $('#dlgB').onclick=ev=>{const t=ev.target.closest('button');if(!t)return;const b=BRANDS[+(t.dataset.wo??t.dataset.ws)];if(!b)return;
+    if(t.dataset.wo!=null)openWeb(b.url);else{const q=$('#wbQ').value.trim();openWeb('https://www.google.com/search?q='+encodeURIComponent(`site:${new URL(b.url).hostname.replace(/^www\./,'')} ${q} ficha técnica`))}};
+  onDlgClose(()=>fin,()=>res(1))})}
+/* formulario: equipo concreto (marca y modelo) o genérico (solo los datos necesarios) */
+function addDialog(ed,err){return new Promise(res0=>{let fin=false;const res=v=>{if(!fin){fin=true;res0(v)}};const c=ed||{};const v=x=>x==null?'':String(x).replace('.',',');
+  const row=(id,lab,fams,val,ph)=>`<label class="pr" data-f="${fams}"><span>${lab}</span><input id="${id}" class="inp" inputmode="decimal" value="${v(val)}" ${ph?`placeholder="${ph}"`:''}></label>`;
+  dialog(ed&&ed.id&&!err?'Editar equipo del catálogo':'Añadir equipo al catálogo',`
+    <div class="row" style="gap:1rem;margin-bottom:.5rem"><label class="chk"><input type="radio" name="afG" value="0" ${c.gen?'':'checked'}> Equipo concreto (marca y modelo)</label><label class="chk"><input type="radio" name="afG" value="1" ${c.gen?'checked':''}> Equipo genérico</label></div>
+    <label class="pr"><span>Familia</span><select id="afF" class="inp">${famOpts(c.fam||'DIF')}</select></label>
+    <label class="pr" data-g="0"><span>Marca *</span><input id="afB" class="inp" list="afBL" value="${esc(c.b&&c.b!=='Genérico'?c.b:'')}"><datalist id="afBL">${BRANDS.map(b=>`<option value="${esc(b.n)}">`).join('')}</datalist></label>
+    <label class="pr" data-g="0"><span>Modelo *</span><input id="afM" class="inp" value="${esc(c.gen?'':c.m||'')}"></label>
+    <label class="pr" data-g="1"><span>Descripción *</span><input id="afN" class="inp" value="${esc(c.gen?c.m||'':'')}" placeholder="p. ej. Rejilla de retorno 600x300"></label>
+    <label class="pr" data-f="DIF"><span>Forma</span><select id="afS" class="inp"><option value="r">Cuadrado / rectangular</option><option value="c" ${c.shp==='c'?'selected':''}>Circular</option></select></label>
+    ${row('afW','Ancho del símbolo (mm) *','*',c.w)}${row('afH','Alto o fondo del símbolo (mm) *','*',c.h)}
+    ${row('afQ1','Caudal de aire mínimo (m³/h)','DIF REJ EQ FC UTA AER',c.qmin)}${row('afQ','Caudal de aire nominal (m³/h)','DIF REJ EQ FC UTA AER',c.qnom)}${row('afQ2','Caudal de aire máximo (m³/h)','DIF REJ EQ FC UTA AER',c.qmax)}
+    ${row('afPf','Potencia frigorífica (kW)','EQ FC UTA AER BAT',c.pf)}${row('afPc','Potencia calorífica (kW)','EQ FC UTA AER BAT',c.pc)}
+    ${row('afPd','Presión disponible nominal (Pa)','EQ FC UTA',c.pd)}${row('afPm','Presión disponible máxima (Pa)','EQ FC UTA',c.pdmax)}${row('afDt','Salto térmico del agua (K)','FC UTA AER BAT',c.dt||5)}
+    <label class="pr"><span>Web o ficha técnica (opcional)</span><input id="afU" class="inp" value="${esc(c.url||'')}" placeholder="https://…"></label>
+    <div id="afErr" class="tip" style="color:#e05050;min-height:1.2em">${err?esc(err):''}</div>`,
+    [['Cancelar',()=>res(null)],['Guardar',()=>{
+      const gen=document.querySelector('input[name="afG"]:checked').value==='1',fam=$('#afF').value,f=TFAM[fam],n=id=>{const t=$(id).value.trim().replace(/\./g,'').replace(',','.');return t===''?null:+t},E=[];
+      const o={id:c.id||('u'+Date.now().toString(36)),user:1,fam,gen:gen?1:0,b:gen?'Genérico':$('#afB').value.trim(),m:gen?$('#afN').value.trim():$('#afM').value.trim(),s:'',w:n('#afW'),h:n('#afH'),url:$('#afU').value.trim()};
+      if(fam==='DIF')o.shp=$('#afS').value;
+      if(f.air){o.qmin=n('#afQ1');o.qnom=n('#afQ');o.qmax=n('#afQ2')}if(f.pow){o.pf=n('#afPf');o.pc=n('#afPc')}if(fam==='EQ'||fam==='FC'||fam==='UTA'){o.pd=n('#afPd');o.pdmax=n('#afPm')}if(f.wat)o.dt=n('#afDt')||5;
+      if(!gen&&!o.b)E.push('la marca');if(!o.m)E.push(gen?'la descripción':'el modelo');if(!(o.w>0)||!(o.h>0))E.push('el tamaño del símbolo');
+      if(gen&&f.air&&fam!=='BAT'&&!(o.qnom>0)&&!(o.qmax>0))E.push('el caudal de aire');if(gen&&f.pow&&!(o.pf>0)&&!(o.pc>0))E.push('la potencia');
+      if(E.length){res({err:'Falta '+E.join(', '),draft:o});return}
+      for(const x in o)if(o[x]==null)delete o[x];if(o.shp==='c')o.cu=o.w;
+      const i=CATU.findIndex(x=>x.id===o.id);if(i>=0)CATU[i]=o;else CATU.push(o);catSave();res(o)},true]],true);
+  const sync=()=>{const fam=$('#afF').value,gen=document.querySelector('input[name="afG"]:checked').value;
+    for(const el of $('#dlgB').querySelectorAll('[data-f]'))el.hidden=!(el.dataset.f==='*'||el.dataset.f.split(' ').includes(fam));
+    for(const el of $('#dlgB').querySelectorAll('[data-g]'))el.hidden=el.dataset.g!==gen};
+  $('#dlgB').onchange=sync;sync();onDlgClose(()=>fin,()=>res(null))})}
+const CATCOLS=['fam','gen','b','s','m','shp','w','h','cu','qmin','qnom','qmax','pf','pc','pd','pdmax','dt','url'];
+async function catImport(){const fi=document.createElement('input');fi.type='file';fi.accept='.csv,.txt';
+  const f=await new Promise(r=>{fi.onchange=()=>r(fi.files[0]);fi.click()});if(!f)return;const txt=await f.text(),lines=txt.split(/\r?\n/).filter(l=>l.trim());if(lines.length<2){msg('El CSV no tiene filas','e');return}
+  const sep=lines[0].includes(';')?';':',',hd=lines[0].split(sep).map(s=>s.trim().toLowerCase());let n=0;
+  for(const l of lines.slice(1)){const v=l.split(sep),o={id:'u'+Date.now().toString(36)+(n++),user:1};hd.forEach((h,i)=>{if(!CATCOLS.includes(h)||v[i]==null||v[i].trim()==='')return;const t=v[i].trim();o[h]=['fam','b','s','m','shp','url'].includes(h)?t:+t.replace(',','.')});
+    o.fam=String(o.fam||'').toUpperCase();if(!TFAM[o.fam]||!o.m||!(o.w>0)){n--;continue}CATU.push(o)}
+  catSave();msg(`${n} elemento(s) importado(s) al catálogo`,n?'c':'e')}
+async function catExport(){const rows=[CATCOLS.join(';'),...catAll().map(c=>CATCOLS.map(k=>c[k]==null?'':String(c[k]).replace(/;/g,',')).join(';'))];await saveOut('catalogo-cadclima.csv','﻿'+rows.join('\r\n'))}
+async function cCatalog(fam){if(fam)CATF.fam=fam;
+  for(;;){const r=await catDialog();if(!r)return;
+    if(r.ins){const c=r.ins;await cTerm(c.fam,c);return}
+    if(r.webs){await websDialog();continue}
+    if(r.add){let dr=r.add.id?r.add:null,er=null,o;for(;;){o=await addDialog(dr,er);if(o&&o.err){dr=o.draft;er=o.err;continue}break}if(o){msg(`«${o.m}» guardado en el catálogo`,'c');CATF.fam=o.fam;CATF.b='';CATF.q=''}continue}
+    if(r.imp){await catImport();continue}if(r.exp){await catExport();continue}}}
+
 const CMDS=[
   ['ACOACTUALIZAR','DIMSTYLEAPPLY','Actualizar cotas','Anotar',cDimUpdate,'Aplica el estilo de cota actual a las cotas que designe.'],
   ['ACOINSPEC','DIMINSPECT','Cota de inspección','Anotar',cDimInspect,'Añade marco, etiqueta y frecuencia de inspección a cotas.'],
@@ -4427,6 +4658,13 @@ const CMDS=[
   ['TUBERIA','TU','Tubería','Clima',()=>cPline('TUBERIAS',30),'Polilínea en la capa TUBERIAS (frigorífica, condensados…).'],
   ['DIFUSOR','DIF','Difusor','Clima',()=>cTerm('DIF'),'Difusor con tamaño y caudal de aire (m³/h). G gira 90°. Inserta varios seguidos.'],
   ['REJILLA','REJ','Rejilla','Clima',()=>cTerm('REJ'),'Rejilla de impulsión o retorno con tamaño y caudal de aire (m³/h).'],
+  ['CATALOGO','CAT CATEQ','Catálogo','Clima',()=>cCatalog(),'Catálogo de difusión (Madel, Koolair, Airzone) y equipos (Daikin, Mitsubishi Electric, Midea, Airlan…). Inserta, añade equipos concretos o genéricos y abre las webs de los fabricantes.'],
+  ['EQUIPO','EQ EQUIPOAIRE','Equipo de aire','Clima',()=>cCatalog('EQ'),'Inserta una unidad de conductos desde el catálogo. Conectada a un conducto, marca el origen de la red.'],
+  ['TERMAGUA','FANCOIL FC UTA AEROTERMO','Terminal de agua','Clima',async()=>{const k=await gkw('Tipo [Fan coil/Uta/Aerotermo/Batería] <Fan coil>',['F','U','A','B'],'F');if(k)await cTerm({F:'FC',U:'UTA',A:'AER',B:'BAT'}[k])},'Fan coil, UTA, aerotermo o batería de agua con potencia y caudal de agua; se conecta a una tubería.'],
+  ['CONECTAR','CON','Conectar','Clima',cConnect,'Conecta difusores, rejillas y equipos a un conducto, o terminales de agua a una tubería. Automático conecta todo lo que está encima.'],
+  ['DESCONECTAR','DESCON','Desconectar','Clima',cDisconnect,'Desconecta elementos terminales de su red.'],
+  ['COMPROBARRED','CRED CALCRED','Comprobar red','Clima',cCheckNet,'Calcula el caudal de cada tramo con las secciones actuales y avisa de los que superan su velocidad máxima.'],
+  ['SIMBCONEXION','SIMBCON','Símbolos de conexión','Clima',cConnSym,'Muestra u oculta los símbolos de conexión de los terminales.'],
   ['UI','UDI','Ud. interior','Clima',()=>cSym('UI'),'Unidad interior de conductos.'],
   ['CASSETTE','CAS','Cassette','Clima',()=>cSym('CAS'),'Unidad cassette de techo.'],
   ['UE','UDE','Ud. exterior','Clima',()=>cSym('UE'),'Unidad exterior (condensadora).'],
@@ -4559,6 +4797,12 @@ BORRACOTAS:`<path d="M3 5v8M15 5v8M3 10h12"/><path d="M15 15l6 6M21 15l-6 6" str
 DIRECTRIZM:`<path d="M3 20l8-8h4"/><path d="M3 20l1-4 3 3z" fill="${IA}" stroke="${IA}"/><path d="M16 9h6M16 13h5" stroke="${IY}"/>`,
 DIST:`<rect x="2" y="8" width="20" height="8" rx="1"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4" stroke="${IA}"/>`,
 CONDUCTO:`<path d="M2 7h15v14"/><path d="M2 13h9v8" stroke="${IA}"/>`,
+CATALOGO:`<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M7 8h10M7 12h10M7 16h6" stroke="${IA}"/>`,
+EQUIPO:`<rect x="2" y="7" width="20" height="10"/><path d="M2 14h20" stroke="${IA}"/><path d="M9 10h6"/>`,
+TERMAGUA:`<rect x="3" y="6" width="18" height="10"/><path d="M6 20h12M6 20v-4M18 20v-4" stroke="${IA}"/>`,
+CONECTAR:`<path d="M2 6h20"/><circle cx="12" cy="6" r="2.4" fill="${IA}" stroke="${IA}"/><path d="M12 8v6" stroke="${IA}"/><rect x="7" y="14" width="10" height="7"/>`,
+DESCONECTAR:`<path d="M2 6h20"/><path d="M12 8v2M12 13v1" stroke="${IA}"/><rect x="7" y="14" width="10" height="7"/><path d="M9 9l6 4" stroke="${IA}"/>`,
+COMPROBARRED:`<path d="M2 9h13v12"/><path d="M2 15h7v6"/><path d="M15 5l2.5 2.5L22 3" stroke="${IA}"/>`,
 PREDIMENSIONAR:`<path d="M2 9h13v12"/><path d="M2 15h7v6"/><path d="M15 3h7M18.5 3v6M15 9h7" stroke="${IA}"/>`,
 EDITCONDUCTO:`<path d="M2 8h12v13"/><path d="M2 14h6v7"/><path d="M14 10l6-6 2 2-6 6h-2z" stroke="${IA}"/>`,
 MURO:`<rect x="2" y="8" width="20" height="8"/><path d="M5 16l5-8M10 16l5-8M15 16l5-8" stroke="${IA}"/>`,
@@ -4725,7 +4969,7 @@ const RIB={
   admin:[{t:'Estilos',cols:[{c:'ESTILO',l:'Estilo de texto'},'ACOESTIL','ESTILDIRECTRIZM',['TIPOLIN','ESCALATL','GROSORLIN']]},{t:'Dibujo',cols:['LIMPIA','UNIDADES',['RENOMBRA','AUDIT','RECUPERA']]},{t:'Personalizar',cols:['OPCIONES','BOTONDERECHO','APARIENCIA','EDITARALIAS']}],
   salida:[{t:'Trazar',cols:['TRAZAR',['VISTAPRELIM','ESTILOSTRAZADO','CONFIGPAG'],'CAJETIN','CAPAVENT']},{t:'Exportar',cols:['GUARDAR','GUARDARDXF','PNG']},{t:'Importar',cols:['ABRIR','IMPORTARPDF']}],
   expres:[{t:'Herramientas exprés',cols:['BORRACOTAS',['AISLAROBJETOS','OCULTAROBJETOS','FINAISLAROBJETOS'],['PEGAORIG','ORDENAOBJETOS','SELECCSIMILAR']]}],
-  clima:[{t:'Conductos y redes',cols:['CONDUCTO','EDITCONDUCTO','PREDIMENSIONAR','TUBERIA','MURO']},{t:'Difusión',cols:['DIFUSOR','REJILLA']},{t:'Equipos',cols:['UI','CASSETTE','UE']}],
+  clima:[{t:'Conductos y redes',cols:['CONDUCTO','EDITCONDUCTO','PREDIMENSIONAR','TUBERIA','MURO']},{t:'Difusión',cols:['DIFUSOR','REJILLA','CATALOGO']},{t:'Equipos',cols:['EQUIPO','TERMAGUA','UI','CASSETTE','UE']},{t:'Cálculo',cols:['CONECTAR','DESCONECTAR','COMPROBARRED']}],
   pres:[{t:'Presentación',cols:['PRESENTACION','CONFIGPAG','CAJETIN']},{t:'Ventanas de presentación',cols:['VMULT',['ESPACIOM','ESPACIOP']]},{t:'Capas',cols:[{c:'CAPAVENT',l:'Capas de la presentación'},['CAPINUT','CAPREUT']]}]};
 
 
@@ -5673,7 +5917,10 @@ function refresh(){
     h+=`<h2 style="margin:.7rem 0 .3rem">${tms.length===s.length?'':'Difusores y rejillas'}</h2><label class="pr"><span>Tamaño (mm)</span><input id="pTSz" class="inp" value="${sz==='__mix'?'':sz}" placeholder="— varios —"></label>`;
     h+=`<label class="pr"><span>Caudal de aire (m³/h)</span><input id="pTQ" class="inp" inputmode="decimal" value="${qq==='__mix'?'':qq}" placeholder="— varios —"></label>`;
     if(tms.length>1)h+=`<div style="margin:.3rem 0">Caudal total: <b style="color:var(--ink)">${fmtQ(tot)} m³/h</b> (${tms.length} elementos)</div>`;
-    h+=`<label class="chk"><input type="checkbox" id="pTL" ${tms.every(e=>e.lbl!==false)?'checked':''}> Mostrar tamaño y caudal en el plano</label>`}
+    h+=`<label class="chk"><input type="checkbox" id="pTL" ${tms.every(e=>e.lbl!==false)?'checked':''}> Mostrar tamaño y caudal en el plano</label>`;
+    if(tms.length===1){const t=tms[0],lk=termLinks(t);if(t.cat)h+=`<div style="margin:.3rem 0">${esc(t.cat.b||'')} <b style="color:var(--ink)">${esc(t.cat.m||'')}</b>${t.cat.url?` · <a href="${esc(t.cat.url)}" target="_blank" rel="noopener">ficha</a>`:''}</div>`;
+      if(TFAM[t.k]&&TFAM[t.k].pow)h+=`<label class="pr"><span>Potencia frío / calor (kW)</span><input id="pTP" class="inp" value="${hnum(t.pf||0)} / ${hnum(t.pc||0)}"></label>`;
+      if(TFAM[t.k])h+=`<div style="margin:.3rem 0">Conexión: <b style="color:var(--ink)">${lk.length?lk.map(x=>x.o.t==='duct'?'conducto '+ductLabel(x.o.kind,x.o.sec[x.seg]):'tubería').join(' + '):termBroken(t)?'rota (se ha alejado de la red)':'sin conectar'}</b></div><div class="row"><button class="btn" id="pTCon">Conectar</button>${(t.cn||[]).length?'<button class="btn" id="pTDis">Desconectar</button>':''}</div>`}}
   h+=`<div class="row" style="margin-top:10px"><button class="btn dan" id="selDel">Borrar</button><button class="btn" id="selNone">Quitar selección</button></div>`;
   info.innerHTML=h;
   for(const hh of info.querySelectorAll('.ph'))hh.onclick=()=>{hh.classList.toggle('c');const c=hh.classList.contains('c');hh.nextElementSibling.hidden=c;if(c)palC.add(hh.dataset.ph);else palC.delete(hh.dataset.ph)};
@@ -5687,6 +5934,8 @@ function refresh(){
   ch('#pLay',(e,v)=>e.layer=v);ch('#pCol',(e,v)=>{if(v==='BYLAYER')delete e.color;else e.color=+v});ch('#pLt',(e,v)=>{if(v==='BYLAYER')delete e.lt;else e.lt=v});ch('#pLw',(e,v)=>{if(v==='BYLAYER')delete e.lw;else e.lw=+v});ch('#pDen',(e,v)=>{if(e.lk){lkMsg();return}e.den=+v});ch('#pLk',(e,v)=>{if(v==='1')e.lk=1;else delete e.lk});
   const lt2=$('#pLts');if(lt2)lt2.onchange=()=>{const v=+lt2.value.replace(',','.');if(!(v>0))return;pushUndo();s.forEach(e=>{if(v===1)delete e.lts;else e.lts=v});after()};
   const tSz=$('#pTSz');if(tSz)tSz.onchange=()=>{const mm=tSz.value.replace(/,/g,'.').match(/^\s*(\d+(?:\.\d+)?)\s*(?:[x×X*]\s*(\d+(?:\.\d+)?))?\s*$/);if(!mm||!(+mm[1]>0)){msg('Escriba el tamaño como ancho x alto, por ejemplo 600x600','e');return}pushUndo();tms.forEach(e=>{e.w=+mm[1];e.h=mm[2]?+mm[2]:+mm[1];delete e._bb});after()};
+  const tP=$('#pTP');if(tP)tP.onchange=()=>{const m=tP.value.split('/').map(x=>+x.trim().replace(/\./g,'').replace(',','.'));if(!(m[0]>=0)||!(m.length<2||m[1]>=0)){msg('Escriba frío / calor en kW, p. ej. 7,1 / 8','e');return}pushUndo();tms.forEach(e=>{e.pf=m[0];if(m.length>1)e.pc=m[1]});after()};
+  const tCo=$('#pTCon');if(tCo)tCo.onclick=()=>run('CONECTAR');const tDi=$('#pTDis');if(tDi)tDi.onclick=()=>{pushUndo();tms.forEach(e=>{e.cn=[];delete e._bb});after();msg('Desconectado')};
   const tQ=$('#pTQ');if(tQ)tQ.onchange=()=>{const v=+tQ.value.replace(/\./g,'').replace(',','.');if(!(v>=0)||tQ.value.trim()===''){msg('Escriba el caudal en m³/h','e');return}pushUndo();tms.forEach(e=>{e.q=v});after()};
   const tL=$('#pTL');if(tL)tL.onchange=()=>{pushUndo();tms.forEach(e=>{if(tL.checked)delete e.lbl;else e.lbl=false;delete e._bb});after()};
   const pc=$('#pCen');if(pc)pc.onclick=()=>{if(s[0].lk){lkMsg();return}pushUndo();const b=modelExt();s[0].cx=(b[0]+b[2])/2;s[0].cy=(b[1]+b[3])/2;after()};
