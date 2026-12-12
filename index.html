@@ -305,6 +305,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'3.5.1',d:'2026-12-12',t:['REPARTO rotula el equipo en el plano con su modelo (o «Equipo 7 kW (genérico)»), potencia y caudal; si el símbolo no tenía datos, se los pone encima. Opción «Otro equipo, a mano» con marca, modelo, caudal y calor, que se puede guardar en el catálogo.']},
   {v:'3.5',d:'2026-12-12',t:['REPARTO (Clima → Cálculo → Repartir caudal): caudal del equipo desde sus datos, desde un caudal estándar por kW (150 m³/h·kW por defecto, editable) o eligiendo una unidad del catálogo de esa potencia (Midea, Daikin, Mitsubishi…); después se marcan los difusores de cada estancia con su carga y el caudal se reparte en proporción, avisando si queda fuera del rango del difusor.','Los difusores guardan su carga asignada (Propiedades → Carga asignada; CARGAS la rellena sola).']},
   {v:'3.4.1',d:'2026-12-12',t:['CONDUCTO: el enganche al conducto existente usa también la posición real del cursor (si la referencia a objetos salta a un texto o una línea cercana, sigue detectando el extremo) y avisa cuando el conducto empieza suelto.']},
   {v:'3.4',d:'2026-12-12',t:['Pantalones en conductos: al empezar un conducto en el extremo de otro, opción «Pantalón»; la segunda rama empezada en el mismo extremo se reconoce sola. Lado exterior desde la esquina del principal y entrepierna entre las dos ramas; el cálculo reparte el caudal por las dos ramas.','UNIRCONDUCTO (UDU): une un conducto ya dibujado a otro existente, con derivación recta o zapato, o extremo con extremo.','Es más fácil engancharse al extremo de un conducto (vale también pinchar cerca de sus esquinas).']},
@@ -4585,19 +4586,23 @@ function eqFlowDialog(P,cur){return new Promise(res0=>{let fin=false;const res=v
    <table class="lmt" style="width:100%;border-collapse:collapse"><thead><tr><th></th><th>Origen</th><th>Potencia F / C kW</th><th>Caudal m³/h</th><th>Rango m³/h</th></tr></thead><tbody>
    ${cur>0?`<tr><td><input type="radio" name="rq" value="cur" checked></td><td>Caudal que ya tiene el equipo en el plano</td><td>${hnum(P)}</td><td><b>${fmtQ(cur)}</b></td><td></td></tr>`:''}
    <tr><td><input type="radio" name="rq" value="std" ${cur>0?'':'checked'}></td><td>Caudal estándar: <input id="rqR" class="inp" style="width:5rem;display:inline-block" value="${RPP.r}"> m³/h por kW</td><td>${hnum(P)}</td><td><b id="rqS">${fmtQ(P*RPP.r)}</b></td><td></td></tr>
+   <tr><td><input type="radio" name="rq" value="man"></td><td colspan="4">Otro equipo, a mano: <input id="rmB" class="inp" style="width:9rem;display:inline-block" placeholder="Marca" list="rmBL"><datalist id="rmBL">${BRANDS.map(b=>`<option value="${esc(b.n)}">`).join('')}</datalist> <input id="rmM" class="inp" style="width:10rem;display:inline-block" placeholder="Modelo *"> <input id="rmQ" class="inp" style="width:7rem;display:inline-block" placeholder="Caudal m³/h *"> <input id="rmC" class="inp" style="width:7rem;display:inline-block" placeholder="Calor kW"> <label class="chk" style="display:inline-flex"><input type="checkbox" id="rmS" checked> Guardar en el catálogo</label><div id="rmE" style="color:#e05050"></div></td></tr>
    ${near.map((c,i)=>`<tr><td><input type="radio" name="rq" value="${i}"></td><td>${esc(c.b)} <b>${esc(c.m)}</b></td><td>${hnum(c.pf)}${c.pc?' / '+hnum(c.pc):''}</td><td><b>${fmtQ(c.qnom)}</b></td><td>${c.qmin&&c.qmax?`${fmtQ(c.qmin)}–${fmtQ(c.qmax)}`:c.qmax?'hasta '+fmtQ(c.qmax):''}</td></tr>`).join('')}
    </tbody></table><p class="tip" style="margin:.5rem 0 0">Las unidades de conductos del catálogo dan entre 130 y 180 m³/h por kW. ${near.length?'':'No hay en el catálogo equipos de esa potencia: añádalos con CATALOGO → Añadir equipo.'}</p>`;
   dialog('Caudal del equipo',body(),[['Cancelar',()=>res(null)],['Siguiente',()=>{const v=(document.querySelector('input[name="rq"]:checked')||{}).value;
+    if(v==='man'){const b=$('#rmB').value.trim(),mm=$('#rmM').value.trim(),q=num($('#rmQ').value),pc=num($('#rmC').value);if(!mm||!(q>0)){res({err:'Falta '+(!mm?'el modelo':'el caudal')});return}
+      const c={id:'u'+Date.now().toString(36),user:1,fam:'EQ',b:b||'Sin marca',s:'',m:mm,w:1000,h:700,pf:P,qnom:q};if(pc>0)c.pc=pc;if($('#rmS').checked){CATU.push(c);catSave()}res({Q:q,c,man:1});return}
     if(v==='cur')res({Q:cur});else if(v==='std'){const r=num($('#rqR').value);if(r>0){RPP.r=r;try{localStorage.setItem('cadclima.reparto',JSON.stringify(RPP))}catch(e){}}res({Q:Math.round(P*RPP.r/10)*10,std:1})}else{const c=near[+v];res({Q:c.qnom,c})}},true]],true);
-  $('#dlgB').oninput=ev=>{if(ev.target.id==='rqR'){const r=num(ev.target.value);if(r>0)$('#rqS').textContent=fmtQ(P*r)}};
+  const toMan=ev=>{const t=ev.target;if(t.id&&t.id.startsWith('rm')&&t.type!=='checkbox'){const r=document.querySelector('input[name="rq"][value="man"]');if(r)r.checked=true}};$('#dlgB').onclick=toMan;
+  $('#dlgB').oninput=ev=>{toMan(ev);if(ev.target.id==='rqR'){const r=num(ev.target.value);if(r>0)$('#rqS').textContent=fmtQ(P*r)}};
   onDlgClose(()=>fin,()=>res(null))})}
 async function cDistrib(){
   /* 1. el equipo */
-  let eq=null,P=0,cur=0;
+  let eq=null,P=0,cur=0,sym=null;
   const m=await gkw('Caudal del equipo: [Designar equipo/Potencia] <Designar equipo>',['D','P'],'D');if(m==null)return;
-  if(m==='D'){const r=await gpick('Designe el equipo');if(!r)return;if(r.e.t==='term'&&TFAM[r.e.k]&&TFAM[r.e.k].air&&r.e.k!=='DIF'&&r.e.k!=='REJ'){eq=r.e;P=Math.max(+eq.pf||0,0);cur=+eq.q||0}else msg('Ese símbolo no tiene datos de equipo: indique su potencia')}
+  if(m==='D'){const r=await gpick('Designe el equipo');if(!r)return;if(r.e.t==='term'&&TFAM[r.e.k]&&TFAM[r.e.k].air&&r.e.k!=='DIF'&&r.e.k!=='REJ'){eq=r.e;P=Math.max(+eq.pf||0,0);cur=+eq.q||0}else{sym=r.e;msg('Ese símbolo no tiene datos de equipo: indique su potencia')}}
   if(!(P>0)){const p=await gnum('Potencia frigorífica nominal del equipo en kW',7);if(!(p>0))return;P=p}
-  const F=await eqFlowDialog(P,cur);if(!F)return;const Q=F.Q;
+  let F;for(;;){F=await eqFlowDialog(P,cur);if(!F)return;if(F.err){msg(F.err+' del equipo a mano','e');continue}break}const Q=F.Q;
   /* 2. los difusores */
   const s=await gsel('Designe los difusores y rejillas que alimenta el equipo');if(!s)return;const ds=s.filter(e=>e.t==='term'&&(e.k==='DIF'||e.k==='REJ'));if(!ds.length){msg('No ha designado difusores ni rejillas','e');return}
   /* 3. carga de cada estancia */
@@ -4617,7 +4622,13 @@ async function cDistrib(){
       ${R.map(x=>`<tr><td>${x.i+1}</td><td>${esc(x.d.mod||(x.d.k==='DIF'?'Difusor ':'Rejilla ')+fmt(x.d.w)+'x'+fmt(x.d.h))}</td><td style="text-align:right">${hnum(x.w,0)}</td><td style="text-align:right">${fmtQ(x.d.q||0)}</td><td style="text-align:right"><b>${fmtQ(x.q)}</b></td><td style="color:#e0a030">${esc(x.bad)}</td></tr>`).join('')}</tbody></table></div>
       <p class="tip" style="margin:.5rem 0 0">Al aplicar se cambia el caudal de cada difusor${eq?' y el del equipo':''}. Después use PREDIMENSIONAR para las secciones.</p>`,[['Cancelar',()=>res(false)],['Aplicar',()=>res(true),true]],true);onDlgClose(()=>fin,()=>res(false))});
   if(!ok)return;mod();for(const x of R){x.d.q=x.q;x.d.cg=Math.round(x.w);delete x.d._bb}
-  if(eq){eq.q=Q;if(F.c){const c=F.c;Object.assign(eq,{mod:c.m,pf:c.pf||eq.pf,pc:c.pc||eq.pc,cat:{id:c.id,b:c.b,s:c.s,m:c.m,url:c.url||'',qmin:c.qmin,qmax:c.qmax,pd:c.pd,pdmax:c.pdmax}})}delete eq._bb}
+  const c=F.c,cat=c?{id:c.id,b:c.b,s:c.s,m:c.m,url:c.url||'',qmin:c.qmin,qmax:c.qmax,pd:c.pd,pdmax:c.pdmax}:null,mod0=c?(c.b&&c.b!=='Sin marca'?c.b+' ':'')+c.m:`Equipo ${hnum(P)} kW (genérico)`;
+  if(eq){eq.q=Q;eq.pf=eq.pf||P;if(c)Object.assign(eq,{mod:mod0,pf:c.pf||eq.pf,pc:c.pc||eq.pc,cat});else if(!eq.mod)eq.mod=mod0;delete eq.lbl;delete eq._bb}
+  else{/* equipo sin datos: se crea su ficha en el plano con la etiqueta (sobre el símbolo designado o donde se indique) */
+    let x,y,w=c&&c.w||1000,h=c&&c.h||700;
+    if(sym){const b=bb(sym);if(isFinite(b[0])){x=(b[0]+b[2])/2;y=(b[1]+b[3])/2;w=Math.max(100,b[2]-b[0]);h=Math.max(100,b[3]-b[1])}}
+    if(x==null){after();const p=await gp('Punto donde está el equipo, para su etiqueta (Intro para no rotular)',{enter:true});if(Array.isArray(p)){x=p[0];y=p[1]}}
+    if(x!=null){ensureLayer('EQUIPOS',6);const o=add({t:'term',k:'EQ',x,y,rot:0,w,h,q:Q,pf:P,pc:c&&c.pc||0,mod:mod0,layer:sym?sym.layer:'EQUIPOS',...(cat?{cat}:{})});autoLink(o)}}
   after();const nb=R.filter(x=>x.bad).length;msg(`Caudal repartido entre ${R.length} elemento(s)${nb?`; ${nb} fuera del rango de su difusor`:''}. Siga con PREDIMENSIONAR.`,nb?'e':'c')}
 
 const CMDS=[
