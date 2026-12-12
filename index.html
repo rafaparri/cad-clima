@@ -305,6 +305,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'3.6',d:'2026-12-12',t:['Propiedades del conducto editables: tipo y material (convierte las secciones si pasa de rectangular a circular), sección de todo el conducto, rótulo, uniones inicial y final (recta, zapato, pantalón) y, por tramo, sección, ancho y alto o diámetro, transición y velocidad máxima, con su caudal y velocidad real.']},
   {v:'3.5.1',d:'2026-12-12',t:['REPARTO rotula el equipo en el plano con su modelo (o «Equipo 7 kW (genérico)»), potencia y caudal; si el símbolo no tenía datos, se los pone encima. Opción «Otro equipo, a mano» con marca, modelo, caudal y calor, que se puede guardar en el catálogo.']},
   {v:'3.5',d:'2026-12-12',t:['REPARTO (Clima → Cálculo → Repartir caudal): caudal del equipo desde sus datos, desde un caudal estándar por kW (150 m³/h·kW por defecto, editable) o eligiendo una unidad del catálogo de esa potencia (Midea, Daikin, Mitsubishi…); después se marcan los difusores de cada estancia con su carga y el caudal se reparte en proporción, avisando si queda fuera del rango del difusor.','Los difusores guardan su carga asignada (Propiedades → Carga asignada; CARGAS la rellena sola).']},
   {v:'3.4.1',d:'2026-12-12',t:['CONDUCTO: el enganche al conducto existente usa también la posición real del cursor (si la referencia a objetos salta a un texto o una línea cercana, sigue detectando el extremo) y avisa cuando el conducto empieza suelto.']},
@@ -2278,6 +2279,14 @@ async function askDuctSec(kind,def){
     const mm=String(t).replace(/,/g,'.').match(/^\s*(\d+(?:\.\d+)?)\s*[x×X*]\s*(\d+(?:\.\d+)?)\s*$/);if(mm&&+mm[1]>0&&+mm[2]>0)return {w:+mm[1],h:+mm[2]};msg('Escriba la sección como ancho x alto, por ejemplo 400x300','e')}
 }
 const fitAsk=async()=>(await gkw('Unión con el conducto [Recta/Zapato 45°] <Recta>',['R','Z'],'R'))==='Z'?'45':'te';
+/* sección escrita a mano: 400x300 (rectangular, ovoide, fibra) o 250 / Ø250 (circular, flexible) */
+function parseSec(kind,v){const t=String(v).toLowerCase().replace(/[øo ]/g,'').replace(/×/g,'x').replace(',','.');if(DKIND[kind].rnd){const d=parseFloat(t.split('x')[0]);return d>0?{w:d,h:d}:null}
+  const m=t.match(/^(\d+(?:\.\d+)?)[x*](\d+(?:\.\d+)?)$/);if(m){const w=+m[1],h=+m[2];return w>0&&h>0?{w,h}:null}const d=parseFloat(t);return d>0?{w:d,h:d}:null}
+/* cambio de tipo/material: si pasa de rectangular a circular o al revés, cada tramo se convierte con la misma sección de paso */
+function ductSetKind(e,k){if(!DKIND[k]||k===e.kind)return;const r0=DKIND[e.kind].rnd,r1=DKIND[k].rnd;
+  if(r0!==r1)e.sec=e.sec.map(q=>{const A=areaOf(e.kind,q);if(r1){const d=Math.sqrt(4*A/Math.PI),L=k==='circ'?STD_CIRC:STD_FLEX,D=L.find(x=>x>=d-0.5)||Math.ceil(d/50)*50;return {w:D,h:D}}
+    const h=Math.min(300,Math.max(100,Math.round(q.w*0.8/50)*50)),w=Math.max(h,Math.ceil(A/h/50)*50);return {w,h}});
+  e.kind=k;delete e._bb;msg(`Tipo cambiado a ${DKIND[k].n}${r0!==r1?' (secciones convertidas con la misma sección de paso: revíselas)':''}`)}
 async function cDuctJoin(){
   let e,k;for(;;){const r=await gpick('Designe el conducto que va a unir, cerca del extremo que quiere llevar');if(!r)return;if(r.e.t==='duct'){e=r.e;const n=e.pts.length;k=dist(r.p,e.pts[0])<=dist(r.p,e.pts[n-1])?0:n-1;break}msg('Designe un conducto','e')}
   let o,rp;for(;;){const r=await gpick('Designe el conducto al que se une');if(!r)return;if(r.e.t==='duct'&&r.e!==e){o=r.e;rp=r.p;break}msg('Designe otro conducto','e')}
@@ -6036,7 +6045,26 @@ function propDefs(t,s){
     case 'point':out.push(sec('Geometría',()=>{P('Posición X',e=>e.x,(e,v)=>e.x=v);P('Posición Y',e=>e.y,(e,v)=>e.y=v)}));break;
     case 'xline':out.push(sec('Geometría',()=>{P('Punto base X',e=>e.x,(e,v)=>e.x=v);P('Punto base Y',e=>e.y,(e,v)=>e.y=v);P('Ángulo',e=>deg(e.a),(e,v)=>e.a=v*D2R)}));break;
     case 'table':out.push(sec('Tabla',()=>{P('Filas',e=>e.c.length);P('Columnas',e=>e.cw.length);P('Altura de texto',e=>e.th,(e,v)=>{if(v>0){const k=v/e.th;e.th=v;e.tth*=k;e.mg*=k}});P('Anchura total',e=>e.cw.reduce((a,b)=>a+b,0));P('Posición X',e=>e.x,(e,v)=>e.x=v);P('Posición Y',e=>e.y,(e,v)=>e.y=v)}));break;
-    case 'duct':out.push(sec('Conducto',()=>{P('Tipo',e=>(DKIND[e.kind]||{}).n||e.kind);P('Secciones',e=>e.sec.map(q=>ductLabel?ductLabel(e.kind,q):q.w+'x'+q.h).join(' › '));P('Tramos',e=>e.sec.length);P('Longitud',e=>{let L=0;for(let i=0;i<e.pts.length-1;i++)L+=dist(e.pts[i],e.pts[i+1]);return L})}));break;
+    case 'duct':{const ns=one?e.sec.length:0,ti=one?Math.min(palV,ns-1):0;
+      out.push(sec('Conducto',()=>{
+        P('Tipo y material',e=>e.kind,(e,v)=>ductSetKind(e,v),SEL,Object.entries(DKIND).map(([k,d])=>[k,d.n]));
+        P('Sección (todo el conducto)',e=>{const a=e.sec.map(q=>ductLabel(e.kind,q));return a.every(x=>x===a[0])?a[0]:'(varias)'},(e,v)=>{const q=parseSec(e.kind,v);if(q){e.sec=e.sec.map(()=>({...q}));delete e._bb}else msg('Escriba la sección como 400x300 o, en circulares, 250','e')},T);
+        P('Velocidad máx. por defecto (m/s)',e=>vDefOf(e.kind));
+        P('Rótulo en el plano',e=>e.lbl===false?'N':'S',(e,v)=>{if(v==='N')e.lbl=false;else delete e.lbl;delete e._bb},SEL,[['S','Sí'],['N','No']]);
+        P('Unión inicial',e=>e.fit0||'',(e,v)=>{if(v)e.fit0=v;else delete e.fit0;delete e._bb},SEL,[['','Ninguna / automática'],['te','Derivación recta'],['45','Zapato 45°'],['pant','Pantalón']]);
+        P('Unión final',e=>e.fit1||'',(e,v)=>{if(v)e.fit1=v;else delete e.fit1;delete e._bb},SEL,[['','Ninguna / automática'],['te','Derivación recta'],['45','Zapato 45°']]);
+        P('Tramos',e=>e.sec.length);P('Longitud',e=>{let L=0;for(let i=0;i<e.pts.length-1;i++)L+=dist(e.pts[i],e.pts[i+1]);return L})}));
+      if(one)out.push(sec('Tramo',()=>{
+        P('Tramo nº',()=>ti+1,(e,v)=>{palV=Math.max(0,Math.min(ns-1,Math.round(v)-1))},'vtx',{n:ns});
+        P('Sección del tramo',e=>ductLabel(e.kind,e.sec[ti]),(e,v)=>{const q=parseSec(e.kind,v);if(q){e.sec[ti]=q;delete e._bb;vMsg(e,ti)}else msg('Escriba la sección como 400x300 o, en circulares, 250','e')},T);
+        if(DKIND[e.kind].rnd)P('Diámetro (mm)',e=>e.sec[ti].w,(e,v)=>{if(v>0){e.sec[ti]={w:v,h:v};delete e._bb;vMsg(e,ti)}});
+        else{P('Ancho (mm)',e=>e.sec[ti].w,(e,v)=>{if(v>0){e.sec[ti]={...e.sec[ti],w:v};delete e._bb;vMsg(e,ti)}});P('Alto (mm)',e=>e.sec[ti].h,(e,v)=>{if(v>0){e.sec[ti]={...e.sec[ti],h:v};delete e._bb;vMsg(e,ti)}})}
+        if(ti>0)P('Transición',e=>(e.tr&&e.tr[ti])||'c',(e,v)=>{e.tr=e.tr||e.sec.map(()=>'c');while(e.tr.length<e.sec.length)e.tr.push('c');e.tr[ti]=v;delete e._bb},SEL,[['c','Centrada'],['l','Lado izquierdo recto'],['r','Lado derecho recto']]);
+        P('Velocidad máx. del tramo (m/s)',e=>e.vmax&&e.vmax[ti]>0?e.vmax[ti]:'',(e,v)=>{e.vmax=e.vmax||e.sec.map(()=>null);while(e.vmax.length<e.sec.length)e.vmax.push(null);e.vmax[ti]=v>0?v:null;if(e.vmax.every(x=>!x))delete e.vmax;vMsg(e,ti)});
+        P('Caudal (m³/h)',e=>e.qs&&e.qs[ti]>0?Math.round(e.qs[ti]):null);
+        P('Velocidad real (m/s)',e=>{const Q=e.qs&&e.qs[ti];return Q>0?Math.round(Q/3600/(areaOf(e.kind,e.sec[ti])/1e6)*100)/100:null});
+        P('Longitud del tramo',e=>dist(e.pts[ti],e.pts[ti+1]))}));
+      break}
   }
   if(t!=='vp')out.unshift(sec('__G',()=>{P('Transparencia',e=>e.tp||0,(e,v)=>{v=Math.max(0,Math.min(90,Math.round(v)));if(v)e.tp=v;else delete e.tp});P('Hipervínculo',e=>e.url||'',(e,v)=>{if(v)e.url=v;else delete e.url},T);P('Estilo de trazado',()=>'PorColor')}));
   return out;
