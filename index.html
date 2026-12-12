@@ -305,6 +305,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'3.4',d:'2026-12-12',t:['Pantalones en conductos: al empezar un conducto en el extremo de otro, opción «Pantalón»; la segunda rama empezada en el mismo extremo se reconoce sola. Lado exterior desde la esquina del principal y entrepierna entre las dos ramas; el cálculo reparte el caudal por las dos ramas.','UNIRCONDUCTO (UDU): une un conducto ya dibujado a otro existente, con derivación recta o zapato, o extremo con extremo.','Es más fácil engancharse al extremo de un conducto (vale también pinchar cerca de sus esquinas).']},
   {v:'3.3',d:'2026-12-10',t:['Catálogo: Mitsubishi Electric PEA-M200LA2 (19 kW, 2.520-3.600 m³/h, hasta 250 Pa).','CARGAS: lee la ficha .json de la skill de diseño HVAC (cargas de frío, sensible y calor por estancia y equipo al que va), calcula el caudal de cada local, propone nº y modelo de difusores del catálogo y el equipo de la marca elegida, con avisos de caudal y potencia.','Al aplicar, coloca los difusores repartidos en cada estancia (localiza el nombre de la estancia en el plano o pide un punto dentro), rotula cargas y caudal, y pide dónde va cada equipo.']},
   {v:'3.2',d:'2026-12-10',t:['Módulo de cálculo: CATALOGO con una primera tanda de difusión (Madel, Koolair, Airzone) y equipos (Mitsubishi Electric, Daikin, Midea, genéricos), botón «Añadir equipo» (concreto con marca y modelo, o genérico con sus datos), webs de los fabricantes y búsqueda de fichas, importar y exportar CSV.','Los difusores, rejillas y equipos se conectan y desconectan de la red (CONECTAR, DESCONECTAR, o al colocarlos encima del conducto). Símbolo de conexión: punto macizo sobre el eje de la red, con anillo y cuello hasta el elemento; sin conectar, círculo hueco; conexión rota, círculo con aspa.','Equipos de aire (EQUIPO) que marcan el origen de la red y comprueban su caudal; terminales de agua (fan coil, UTA, aerotermo, batería) con potencia y caudal de agua, conectables a tuberías.','PREDIMENSIONAR cuenta los terminales conectados en cualquier punto del conducto. COMPROBARRED da caudal y velocidad real de cada tramo con las secciones actuales. EDITCONDUCTO muestra caudal y velocidad del tramo y permite cambiar el tipo desde un tramo (parte el conducto).']},
   {v:'3.1',d:'2026-12-08',t:['Varios planos abiertos a la vez en pestañas (NUEVO y ABRIR abren pestaña nueva; CERRAR, CERRARTODO, PLANOS, Ctrl+F6 para cambiar). Copiar con Ctrl+C en uno y pegar con Ctrl+V o PEGAORIG en otro, con sus capas y bloques','Nuevas órdenes: CONTORNO, REGION, DEGRADADO, COBERTURA, LINEAM, EDITSPLINE, FILTRO, ESTADOCAPAS, MODIVAR (y variables como ORTHOMODE, POLARANG, APERTURE…), VISTA, SCP y ADMINSCP','Capas: bloquear e inutilizar (botones y administrador), CAPDES, CAPAISL, CAPDESISL, CAPBLQ, CAPDESBLQ, CAPACT, CAPACTTODO, CAPCAMBIAR, IGUALARCAPA, CAPCOPIAR, CAPBORRAR, CAPFUSIONAR, CAPPREV, CAPRECORRER, CAPCONGVP','Cotas: ACOTARAPIDA, ACOTEDIC, ACOACTUALIZAR, ACOINSPEC; directrices: AÑADIR/ELIMINAR/ALINEAR/RECOPILAR; atributos: ATRSINC, GESTATR; CAMPO y su actualización; VINCULODATOS/ACTDATOS con CSV; HIPERVINCULO (Ctrl+clic); escalas: LISTAESCALAS, ESCALAACT, ESCALAOBJ; PDFENLAZA; AUDIT, RECUPERA, BASE, COPIARPEGARCFG','Restricciones paramétricas (RESTRICGEOM, RESTRICCOTA con fórmulas, PARAMETROS, BARRARESTRIC, SUPRESTRIC), PEGAESP, PEGABLOQUE con bloque real, EXPORTAR, IMPORTAR, ADCENTER (DesignCenter entre planos abiertos o archivos, Ctrl+2) y PALETASHERR (Ctrl+3)','ORTOGRAFIA, EXTRACDAT (tabla o CSV), cotas asociativas (siguen a los objetos; DISOCIARCOTA y REASOCIARCOTA), TOLERANCIA, EDITARDIRECTRIZM y COLECDIRECTRIZM (varias flechas), referencias externas (ENLAZARX, REFX, UNIRX, DELIMITARX), bloques dinámicos con estados de visibilidad y parámetros de estiramiento y volteo']},
@@ -2183,6 +2184,20 @@ function ductJunction(br,k,main){
   if(fit==='45'){const up=tp<tm?'+':'-',Iu=up==='+'?Ip:Im,a=Math.max(100,(wP+wM)/4),P2=[Iu[0]-g.u[0]*a,Iu[1]-g.u[1]*a],Qf=[Iu[0]+db[0]*a,Iu[1]+db[1]*a];flare={side:up,P2,Q:Qf};open=[P2,up==='+'?Im:Ip]}
   return {Pp,Ip,Im,flare,open,mseg:J.j,mt:J.t,wb:wP+wM};
 }
+/* pantalón: rama que sale del extremo del conducto principal; el lado exterior parte de la esquina del principal y los lados interiores de las dos ramas se cortan en la entrepierna */
+function pantGeom(e,others,g){
+  const P=e.pts[0],tr=others.find(o=>{const m=o.pts.length;return o.pts.length>1&&(dist(o.pts[m-1],P)<1||(dist(o.pts[0],P)<1&&o.fit0!=='pant'))});if(!tr)return null;
+  const mt=tr.pts.length,atEnd=dist(tr.pts[mt-1],P)<1,TS=ductSegData(tr),tg=atEnd?TS[TS.length-1]:TS[0];
+  const m=atEnd?tg.u:[-tg.u[0],-tg.u[1]],WL=atEnd?tg.wl:tg.wr,WR=atEnd?tg.wr:tg.wl,nm=[-m[1],m[0]],u=g.u,n=g.n;
+  const sib=others.find(o=>o.fit0==='pant'&&o.pts.length>1&&dist(o.pts[0],P)<1),cr=m[0]*u[1]-m[1]*u[0];
+  let sd=Math.abs(cr)>1e-3?Math.sign(cr):0;if(!sd&&sib){const sg=ductSegData(sib)[0],c2=m[0]*sg.u[1]-m[1]*sg.u[0];sd=Math.abs(c2)>1e-3?-Math.sign(c2):(e.id>sib.id?-1:1)}if(!sd)sd=1;
+  const cOut=sd>0?[P[0]+nm[0]*WL,P[1]+nm[1]*WL]:[P[0]-nm[0]*WR,P[1]-nm[1]*WR],cIn=sd>0?[P[0]-nm[0]*WR,P[1]-nm[1]*WR]:[P[0]+nm[0]*WL,P[1]+nm[1]*WL];
+  const Lt=Math.min(0.8*g.L,Math.max(WL+WR,g.wl+g.wr)*0.9),wo=sd>0?g.wl:-g.wr,wi=sd>0?-g.wr:g.wl,at=(t,w)=>[P[0]+u[0]*t+n[0]*w,P[1]+u[1]*t+n[1]*w];
+  let inner=[cIn,at(Lt,wi)],tIn=Lt;
+  if(sib){const sg=ductSegData(sib)[0],sOff=sd>0?sg.wl:-sg.wr,A1=at(0,wi),A2=[P[0]+sg.n[0]*sOff,P[1]+sg.n[1]*sOff],det=u[0]*(-sg.u[1])-u[1]*(-sg.u[0]);
+    let t=Lt*0.5;if(Math.abs(det)>1e-6){const dx=A2[0]-A1[0],dy=A2[1]-A1[1];t=(dx*(-sg.u[1])-dy*(-sg.u[0]))/det}t=Math.max(0,Math.min(0.9*g.L,t));inner=[at(t,wi)];tIn=t}
+  return {sd,outer:[cOut,at(Lt,wo)],inner,tOut:Lt,tIn,P,u};
+}
 function ductGeom(e){
   const L=[],F=[],T=[],K=DKIND[e.kind]||DKIND.rect;if(!e.pts||e.pts.length<2)return {lines:L,fills:F,texts:T};
   const pool=ductPool(e),others=pool.filter(o=>o!==e&&o.t==='duct'&&vis(o)),n=e.pts.length,P=e.pts.map(p=>p.slice());
@@ -2222,6 +2237,9 @@ function ductGeom(e){
   /* recorte contra el conducto principal en las derivaciones */
   if(J[0]){Lw[0]=J[0].Ip;Rw[0]=J[0].Im;const f=J[0].flare;if(f){if(f.side==='+')Lw=[f.P2,f.Q,...Lw.slice(1)];else Rw=[f.P2,f.Q,...Rw.slice(1)]}}
   if(J[1]){const z=n-1;Lw[Lw.length-1]=J[1].Im;Rw[Rw.length-1]=J[1].Ip;const f=J[1].flare;if(f){if(f.side==='-')Lw=[...Lw.slice(0,-1),f.Q,f.P2];else Rw=[...Rw.slice(0,-1),f.Q,f.P2]}}
+  if(e.fit0==='pant'&&!J[0]){const pg=pantGeom(e,others,S[0]);if(pg){const trim=(a,t0)=>{let q=0;while(q<a.length-1&&((a[q][0]-pg.P[0])*pg.u[0]+(a[q][1]-pg.P[1])*pg.u[1])<=t0+1e-6)q++;return a.slice(q)};
+      const O=pg.sd>0?'L':'R';const oa=O==='L'?Lw:Rw,ia=O==='L'?Rw:Lw,no=[...pg.outer,...trim(oa.slice(1),pg.tOut)],ni=[...pg.inner,...trim(ia.slice(1),pg.tIn)];
+      if(O==='L'){Lw=no;Rw=ni}else{Rw=no;Lw=ni}}}
   const W=[];const pl=a=>{for(let q=0;q<a.length-1;q++)if(dist(a[q],a[q+1])>1e-6)W.push(SG(a[q],a[q+1]))};pl(Lw);pl(Rw);
   /* aberturas en este conducto donde le acometen otros */
   if(!flex){const bk=[];for(const o of others){const mo=o.pts.length;for(const k of [0,mo-1]){const j=ductJunction(o,k,e);if(j)bk.push(j.open)}}L.push(...(bk.length?applyBreaks(W,bk,1):W))}else L.push(...W);
@@ -2244,7 +2262,7 @@ function ductReverse(e){const m=e.sec.length,ot=e.tr||[],nt=new Array(m).fill('c
 function ductAt(p,skip){
   const tolW=S.aperture/view.s;let best=null;
   for(const o of ents){if(o.t!=='duct'||o===skip||!vis(o))continue;const D=ductSegData(o),n=o.pts.length;
-    for(const k of [0,n-1]){const g=k===0?D[0]:D[D.length-1],r=Math.max((g.wl+g.wr)/2,tolW),d=dist(p,o.pts[k]);if(d<=r&&(!best||d<best.d))best={e:o,end:k,d,p:o.pts[k].slice()}}
+    for(const k of [0,n-1]){const g=k===0?D[0]:D[D.length-1],r=Math.max((g.wl+g.wr)*0.72,tolW),d=dist(p,o.pts[k]);if(d<=r&&(!best||d<best.d))best={e:o,end:k,d,p:o.pts[k].slice()}}
     if(best&&best.e===o)continue;
     for(let j=0;j<D.length;j++){const g=D[j],t=(p[0]-g.a[0])*g.u[0]+(p[1]-g.a[1])*g.u[1];if(t<0||t>g.L)continue;const d=(p[0]-g.a[0])*g.n[0]+(p[1]-g.a[1])*g.n[1];if(d>g.wl+tolW||d<-g.wr-tolW)continue;
       const dd=Math.abs(d-(g.wl-g.wr)/2);if(!best||dd<best.d)best={e:o,seg:j,d:dd,p:[g.a[0]+g.u[0]*t,g.a[1]+g.u[1]*t]}}}
@@ -2257,6 +2275,19 @@ async function askDuctSec(kind,def){
     const mm=String(t).replace(/,/g,'.').match(/^\s*(\d+(?:\.\d+)?)\s*[x×X*]\s*(\d+(?:\.\d+)?)\s*$/);if(mm&&+mm[1]>0&&+mm[2]>0)return {w:+mm[1],h:+mm[2]};msg('Escriba la sección como ancho x alto, por ejemplo 400x300','e')}
 }
 const fitAsk=async()=>(await gkw('Unión con el conducto [Recta/Zapato 45°] <Recta>',['R','Z'],'R'))==='Z'?'45':'te';
+async function cDuctJoin(){
+  let e,k;for(;;){const r=await gpick('Designe el conducto que va a unir, cerca del extremo que quiere llevar');if(!r)return;if(r.e.t==='duct'){e=r.e;const n=e.pts.length;k=dist(r.p,e.pts[0])<=dist(r.p,e.pts[n-1])?0:n-1;break}msg('Designe un conducto','e')}
+  let o,rp;for(;;){const r=await gpick('Designe el conducto al que se une');if(!r)return;if(r.e.t==='duct'&&r.e!==e){o=r.e;rp=r.p;break}msg('Designe otro conducto','e')}
+  const n=e.pts.length,A=e.pts[k],B=e.pts[k===0?1:n-2],L0=dist(A,B)||1,u=[(A[0]-B[0])/L0,(A[1]-B[1])/L0],S2=ductSegData(o),mo=o.pts.length;
+  /* extremo del otro conducto cerca: se unen extremo con extremo */
+  const ek=[0,mo-1].map(q=>({q,d:dist(A,o.pts[q])})).sort((a,b)=>a.d-b.d)[0];
+  let best=null;for(const g of S2){const det=u[0]*(-g.u[1])-u[1]*(-g.u[0]);if(Math.abs(det)<1e-6)continue;const dx=g.a[0]-A[0],dy=g.a[1]-A[1],t=(dx*(-g.u[1])-dy*(-g.u[0]))/det,r2=(u[0]*dy-u[1]*dx)/det;if(t<-L0*0.5||r2<-1||r2>g.L+1)continue;if(!best||Math.abs(t)<Math.abs(best.t))best={t,p:[A[0]+u[0]*t,A[1]+u[1]*t],r:r2,g}}
+  mod();
+  if(best&&!(best.g===S2[0]&&best.r<1)&&!(best.g===S2[S2.length-1]&&best.r>best.g.L-1)){const f=await fitAsk();if(f==null){after();return}e.pts[k]=best.p;if(k===0)e.fit0=f;else e.fit1=f;delete e._bb;after();msg('Conducto unido con derivación '+(f==='45'?'en zapato 45°':'recta'),'c');return}
+  const tgt=o.pts[ek.q];if(dist(tgt,A)<1){msg('Ya están unidos');after();return}
+  const al=Math.abs(((tgt[0]-A[0])*u[1]-(tgt[1]-A[1])*u[0]))<1;if(al)e.pts[k]=tgt.slice();else{if(k===0){e.pts.unshift(tgt.slice());e.sec.unshift({...e.sec[0]});if(e.tr)e.tr.unshift('c')}else{e.pts.push(tgt.slice());e.sec.push({...e.sec[e.sec.length-1]});if(e.tr)e.tr.push('c')}}
+  delete e._bb;after();msg('Conducto unido al extremo del otro conducto'+(al?'':' (con un codo)'),'c');
+}
 async function cDuct(){
   ensureLayer('CONDUCTOS',4,{lw:0.35});
   let kind=DEF.dk,sec={...DEF.ds[kind]},start;
@@ -2264,10 +2295,12 @@ async function cDuct(){
     if(q==='T'){const k=await askDuctKind(kind);if(k){kind=DEF.dk=k;const s2=await askDuctSec(kind,DEF.ds[kind]);if(s2){sec=s2;DEF.ds[kind]={...s2}}else sec={...DEF.ds[kind]}}continue}
     if(q==='S'){const s2=await askDuctSec(kind,sec);if(s2){sec=s2;DEF.ds[kind]={...s2}}continue}
     start=q;break}
-  const hit=ductAt(start);let cont=null,W;
-  if(hit&&hit.end!=null&&hit.e.kind===kind){cont=hit.e;mod();if(hit.end===0)ductReverse(cont);W={...clone(cont),pts:cont.pts.map(p=>p.slice()),sec:cont.sec.map(x=>({...x})),tr:(cont.tr||[]).slice()};while(W.tr.length<W.sec.length)W.tr.push('c');msg('Continúa el conducto existente ('+ductLabel(kind,cont.sec[cont.sec.length-1])+')')}
-  else{const p0=hit?hit.p:start;W={t:'duct',kind,pts:[p0.slice()],sec:[],tr:[],layer:'CONDUCTOS'};
-    if(hit&&hit.end!=null)msg('Conectado al extremo del conducto existente');else if(hit){W.fit0=await fitAsk();msg('Derivación desde el conducto existente')}}
+  const hit=ductAt(start);let cont=null,W,pant=false;
+  if(hit&&hit.end!=null){const pp=hit.p;if(ents.some(o=>o.t==='duct'&&o.fit0==='pant'&&dist(o.pts[0],pp)<1)){pant=true;msg('Segunda rama del pantalón')}
+    else{const a=await gkw('Desde el extremo del conducto [Continuar/Pantalón (salen dos ramas)] <Continuar>',['C','P'],'C');if(a==null)return;pant=a==='P';if(pant)msg('Pantalón: dibuje la primera rama; luego la segunda empezando en el mismo extremo')}}
+  if(hit&&hit.end!=null&&hit.e.kind===kind&&!pant){cont=hit.e;mod();if(hit.end===0)ductReverse(cont);W={...clone(cont),pts:cont.pts.map(p=>p.slice()),sec:cont.sec.map(x=>({...x})),tr:(cont.tr||[]).slice()};while(W.tr.length<W.sec.length)W.tr.push('c');msg('Continúa el conducto existente ('+ductLabel(kind,cont.sec[cont.sec.length-1])+')')}
+  else{const p0=hit?hit.p:start;W={t:'duct',kind,pts:[p0.slice()],sec:[],tr:[],layer:'CONDUCTOS'};if(pant)W.fit0='pant';
+    if(hit&&hit.end!=null){if(!pant)msg('Conectado al extremo del conducto existente')}else if(hit){W.fit0=await fitAsk();msg('Derivación desde el conducto existente')}}
   const n0=W.pts.length;let nextSec=cont?(secEq(sec,W.sec[W.sec.length-1])?null:sec):sec,nextTr='c';
   for(;;){
     const last=W.pts[W.pts.length-1],cs=nextSec||W.sec[W.sec.length-1];
@@ -4752,6 +4785,7 @@ const CMDS=[
   ['EQUIPO','EQUIPOAIRE','Equipo de aire','Clima',()=>cCatalog('EQ'),'Inserta una unidad de conductos desde el catálogo. Conectada a un conducto, marca el origen de la red.'],
   ['TERMAGUA','FANCOIL FC UTA AEROTERMO','Terminal de agua','Clima',async()=>{const k=await gkw('Tipo [Fan coil/Uta/Aerotermo/Batería] <Fan coil>',['F','U','A','B'],'F');if(k)await cTerm({F:'FC',U:'UTA',A:'AER',B:'BAT'}[k])},'Fan coil, UTA, aerotermo o batería de agua con potencia y caudal de agua; se conecta a una tubería.'],
   ['CARGAS','CARGASTERM IMPORTARCARGAS','Cargas térmicas','Clima',cLoads,'Lee la ficha .json de la skill de diseño HVAC (cargas por estancia), propone difusores y equipos del catálogo y los coloca en el plano.'],
+  ['UNIRCONDUCTO','UDU JOINDUCT','Unir conductos','Clima',cDuctJoin,'Lleva el extremo de un conducto hasta otro conducto existente: derivación recta o en zapato si llega a su cuerpo, o unión extremo con extremo.'],
   ['CONECTAR','CON','Conectar','Clima',cConnect,'Conecta difusores, rejillas y equipos a un conducto, o terminales de agua a una tubería. Automático conecta todo lo que está encima.'],
   ['DESCONECTAR','DESCON','Desconectar','Clima',cDisconnect,'Desconecta elementos terminales de su red.'],
   ['COMPROBARRED','CRED CALCRED','Comprobar red','Clima',cCheckNet,'Calcula el caudal de cada tramo con las secciones actuales y avisa de los que superan su velocidad máxima.'],
@@ -4891,6 +4925,7 @@ CONDUCTO:`<path d="M2 7h15v14"/><path d="M2 13h9v8" stroke="${IA}"/>`,
 CATALOGO:`<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M7 8h10M7 12h10M7 16h6" stroke="${IA}"/>`,
 EQUIPO:`<rect x="2" y="7" width="20" height="10"/><path d="M2 14h20" stroke="${IA}"/><path d="M9 10h6"/>`,
 TERMAGUA:`<rect x="3" y="6" width="18" height="10"/><path d="M6 20h12M6 20v-4M18 20v-4" stroke="${IA}"/>`,
+UNIRCONDUCTO:`<path d="M2 8h12v8"/><path d="M2 12h8v4"/><path d="M14 16v6M10 16v6" stroke="${IA}"/><path d="M18 4l3 3-3 3" stroke="${IA}"/>`,
 CARGAS:`<path d="M12 3v11"/><circle cx="12" cy="17" r="4" fill="${IA}" stroke="${IA}"/><path d="M15 6h3M15 10h3"/>`,
 CONECTAR:`<path d="M2 6h20"/><circle cx="12" cy="6" r="2.4" fill="${IA}" stroke="${IA}"/><path d="M12 8v6" stroke="${IA}"/><rect x="7" y="14" width="10" height="7"/>`,
 DESCONECTAR:`<path d="M2 6h20"/><path d="M12 8v2M12 13v1" stroke="${IA}"/><rect x="7" y="14" width="10" height="7"/><path d="M9 9l6 4" stroke="${IA}"/>`,
@@ -5061,7 +5096,7 @@ const RIB={
   admin:[{t:'Estilos',cols:[{c:'ESTILO',l:'Estilo de texto'},'ACOESTIL','ESTILDIRECTRIZM',['TIPOLIN','ESCALATL','GROSORLIN']]},{t:'Dibujo',cols:['LIMPIA','UNIDADES',['RENOMBRA','AUDIT','RECUPERA']]},{t:'Personalizar',cols:['OPCIONES','BOTONDERECHO','APARIENCIA','EDITARALIAS']}],
   salida:[{t:'Trazar',cols:['TRAZAR',['VISTAPRELIM','ESTILOSTRAZADO','CONFIGPAG'],'CAJETIN','CAPAVENT']},{t:'Exportar',cols:['GUARDAR','GUARDARDXF','PNG']},{t:'Importar',cols:['ABRIR','IMPORTARPDF']}],
   expres:[{t:'Herramientas exprés',cols:['BORRACOTAS',['AISLAROBJETOS','OCULTAROBJETOS','FINAISLAROBJETOS'],['PEGAORIG','ORDENAOBJETOS','SELECCSIMILAR']]}],
-  clima:[{t:'Conductos y redes',cols:['CONDUCTO','EDITCONDUCTO','PREDIMENSIONAR','TUBERIA','MURO']},{t:'Difusión',cols:['DIFUSOR','REJILLA','CATALOGO']},{t:'Equipos',cols:['EQUIPO','TERMAGUA','UI','CASSETTE','UE']},{t:'Cálculo',cols:['CARGAS','CONECTAR','DESCONECTAR','COMPROBARRED']}],
+  clima:[{t:'Conductos y redes',cols:['CONDUCTO','EDITCONDUCTO','UNIRCONDUCTO','PREDIMENSIONAR','TUBERIA','MURO']},{t:'Difusión',cols:['DIFUSOR','REJILLA','CATALOGO']},{t:'Equipos',cols:['EQUIPO','TERMAGUA','UI','CASSETTE','UE']},{t:'Cálculo',cols:['CARGAS','CONECTAR','DESCONECTAR','COMPROBARRED']}],
   pres:[{t:'Presentación',cols:['PRESENTACION','CONFIGPAG','CAJETIN']},{t:'Ventanas de presentación',cols:['VMULT',['ESPACIOM','ESPACIOP']]},{t:'Capas',cols:[{c:'CAPAVENT',l:'Capas de la presentación'},['CAPINUT','CAPREUT']]}]};
 
 
