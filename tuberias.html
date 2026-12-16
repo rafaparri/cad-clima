@@ -299,7 +299,10 @@ $('#tAdd').onclick=()=>{const T=TABS[$('#tMat').value].t,l=T[T.length-1];T.push(
 $('#tReset').onclick=()=>{if(!confirm('¿Restaurar todas las tablas a los valores de la app?'))return;TABS=clone(H.MAT);saveTabs();renderTabs();run()};
 /* ---------- archivos ---------- */
 const fname=()=>(('TUBERIAS '+(P.obra||'')+' '+(P.zona||'')).trim().replace(/[\\/:*?"<>|]+/g,'-'));
-function dl(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+let DLNS;const dlns=()=>DLNS!==undefined?Promise.resolve(DLNS):(window.claude&&window.claude.use?window.claude.use('downloads').then(n=>DLNS=n,()=>DLNS=null):Promise.resolve(DLNS=null));
+async function dl(name,blob){const ns=await dlns();if(ns){try{await ns.save({filename:name.replace(/\.tub$/,'.json'),data:blob})}catch(e){if(e&&e.code!=='declined')alert('No se pudo guardar el archivo aquí ('+(e&&e.code||'error')+'). Ábralo desde rafaparri.github.io/cad-clima/tuberias.html.')}return}
+  dlA(name,blob)}
+function dlA(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 $('#bNew').onclick=()=>{if(!confirm('¿Empezar un cálculo nuevo? Se perderá el actual si no lo ha guardado.'))return;P=newProj();fillHdr();run()};
 $('#bSave').onclick=()=>dl(fname()+'.tub',new Blob([JSON.stringify({app:'Tuberias CAD Clima',ver:1,proj:P},null,1)],{type:'application/json'}));
 $('#bOpen').onclick=()=>$('#fOpen').click();
@@ -312,7 +315,7 @@ $('#bXlsx').onclick=async()=>{
   for(const r of R.rows)A.push([r.i,r.f,+r.L||0,+r.codos||0,+r.vn||0,+r.va||0,+r.term||0,+r.sim||0,r.mat,+r.z||0,r.den||'',r.D||'',Math.round(r.P||0),Math.round(r.qlh||0),+(r.v||0).toFixed(2),+(r.Le||0).toFixed(1),+(r.j||0).toFixed(2),Math.round(r.dpT||0),Math.round(r.ap||0),+(r.vol||0).toFixed(1),r.nota||'']);
   const M=[['Material','Medida','D int (mm)','Longitud (m)']];for(const m of R.medicion)M.push([(TABS[m.mat]||{}).n||m.mat,m.den,m.D,+m.L.toFixed(1)]);
   const wb=XLSX.utils.book_new(),w1=XLSX.utils.aoa_to_sheet(A),w2=XLSX.utils.aoa_to_sheet(M);w1['!cols']=[{wch:28},{wch:14}];w2['!cols']=[{wch:20},{wch:14},{wch:12},{wch:14}];
-  XLSX.utils.book_append_sheet(wb,w1,'CALCULO');XLSX.utils.book_append_sheet(wb,w2,'MEDICION');XLSX.writeFile(wb,fname()+'.xlsx')};
+  XLSX.utils.book_append_sheet(wb,w1,'CALCULO');XLSX.utils.book_append_sheet(wb,w2,'MEDICION');dl(fname()+'.xlsx',new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})]))};
 $('#bAdd').onclick=()=>{const l=P.tramos[P.tramos.length-1];P.tramos.push(blankRow(l?l.f:1,''));run();const tr=$('#tb tbody').lastElementChild;tr&&tr.querySelector('input').focus()};
 window.addEventListener('hashchange',()=>{const p=fromHash();if(p){P=Object.assign(newProj(),p);fillHdr();run()}});
 document.addEventListener('DOMContentLoaded',()=>{load();fillHdr();run()});
