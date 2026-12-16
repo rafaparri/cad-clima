@@ -305,6 +305,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'3.7',d:'2026-12-16',t:['Tuberías de agua (Clima → Agua): TUBAGUA dibuja la red en unifilar (cada línea es ida + retorno) con su material; DATOSTUB pone diámetro fijo, tramo vertical, codos y válvulas; TERMAGUA → Generador marca el arranque (enfriadora, bomba de calor o caldera).','CALCTUB saca los tramos y nudos del dibujo, suma la potencia de los terminales aguas abajo y dimensiona con los criterios de la hoja CALCULO DE TUBERIAS (tablas de Q mín por material, longitudes equivalentes del Manual Carrier, Darcy con Colebrook o Blasius): diámetro, velocidad, pérdida por metro y acumulada, camino crítico, altura y caudal de bomba, volumen de agua y medición; rotula diámetro y caudal en el plano y exporta CSV.','APPTUB abre la nueva app independiente de cálculo de tuberías (tuberias.html) con la red del plano, para retocarla o calcular redes sin dibujo.']},
   {v:'3.6',d:'2026-12-12',t:['Propiedades del conducto editables: tipo y material (convierte las secciones si pasa de rectangular a circular), sección de todo el conducto, rótulo, uniones inicial y final (recta, zapato, pantalón) y, por tramo, sección, ancho y alto o diámetro, transición y velocidad máxima, con su caudal y velocidad real.']},
   {v:'3.5.1',d:'2026-12-12',t:['REPARTO rotula el equipo en el plano con su modelo (o «Equipo 7 kW (genérico)»), potencia y caudal; si el símbolo no tenía datos, se los pone encima. Opción «Otro equipo, a mano» con marca, modelo, caudal y calor, que se puede guardar en el catálogo.']},
   {v:'3.5',d:'2026-12-12',t:['REPARTO (Clima → Cálculo → Repartir caudal): caudal del equipo desde sus datos, desde un caudal estándar por kW (150 m³/h·kW por defecto, editable) o eligiendo una unidad del catálogo de esa potencia (Midea, Daikin, Mitsubishi…); después se marcan los difusores de cada estancia con su carga y el caudal se reparte en proporción, avisando si queda fuera del rango del difusor.','Los difusores guardan su carga asignada (Propiedades → Carga asignada; CARGAS la rellena sola).']},
@@ -4333,7 +4334,7 @@ function linkTo(t,o){const r=nearOnPath(o.pts,[t.x,t.y]);if(!r||r.d>linkLim(t,o,
 /* conexión automática al insertar: conducto bajo el punto o tubería cercana */
 function autoLink(t){const f=TFAM[t.k];if(!f)return null;let o=null;
   if(f.net!=='pipe'){const h=ductAt([t.x,t.y]);if(h)o=h.e;else{const D=ents.filter(e=>e.t==='duct'&&vis(e)&&e.pts.length>1);for(const d of D){const n=d.pts.length;if(inTerm(t,d.pts[0],50)||inTerm(t,d.pts[n-1],50)){o=d;break}}}}
-  if(!o&&f.wat){let bd=Infinity;for(const e of ents){if(e.t!=='pline'||!vis(e)||e.layer!=='TUBERIAS')continue;const r=nearOnPath(e.pts,[t.x,t.y]);if(r&&r.d<bd&&r.d<=linkLim(t,e,r.seg)){bd=r.d;o=e}}}
+  if(!o&&f.wat){let bd=Infinity;for(const e of ents){if(e.t!=='pline'||!vis(e)||!(e.layer==='TUBERIAS'||e.hw))continue;const r=nearOnPath(e.pts,[t.x,t.y]);if(r&&r.d<bd&&r.d<=linkLim(t,e,r.seg)){bd=r.d;o=e}}}
   if(o&&linkTo(t,o))return o;return null}
 
 /* ---------- símbolo del terminal ---------- */
@@ -4349,6 +4350,7 @@ function termGeom(e){
   else if(k==='FC'){box(a,b);L.push(SG(P(-a,-b*.62),P(a,-b*.62)));tx('FC')}
   else if(k==='UTA'){box(a,b);for(const x of [-a*.5,a*.5])L.push(SG(P(x,-b),P(x,b)));L.push(SG(P(-a*.5,-b),P(-a,b)),SG(P(-a*.5,b),P(-a,-b)));tx('UTA')}
   else if(k==='AER'){box(a,b);ring(Math.min(a,b)*.75);tx('AE',Math.min(a,b)*.4)}
+  else if(k==='GEN'){box(a,b);L.push(SG(P(-a,-b),P(-a*.6,b)),SG(P(a,-b),P(a*.6,b)));tx('GEN',Math.min(a,b)*.38)}
   else if(k==='BAT'){box(a,b);const n=6,q=[];for(let i=0;i<=n;i++)q.push(P(-a*.8+1.6*a*i/n,(i%2?1:-1)*b*.5));for(let i=0;i<n;i++)L.push(SG(q[i],q[i+1]))}
   /* conexión: punto macizo sobre el eje de la red + anillo + cuello hasta el elemento; sin conexión: círculo hueco (y aspa si la conexión se ha roto) */
   if(S.connSym!==false&&TFAM[k]){const rr=Math.max(40,Math.min(120,Math.min(w,h)*.12));const lk=termLinks(e);
@@ -4640,6 +4642,245 @@ async function cDistrib(){
     if(x!=null){ensureLayer('EQUIPOS',6);const o=add({t:'term',k:'EQ',x,y,rot:0,w,h,q:Q,pf:P,pc:c&&c.pc||0,mod:mod0,layer:sym?sym.layer:'EQUIPOS',...(cat?{cat}:{})});autoLink(o)}}
   after();const nb=R.filter(x=>x.bad).length;msg(`Caudal repartido entre ${R.length} elemento(s)${nb?`; ${nb} fuera del rango de su difusor`:''}. Siga con PREDIMENSIONAR.`,nb?'e':'c')}
 
+
+/* =====================================================================
+   HIDRO · motor de cálculo de tuberías de agua (criterios de la hoja
+   CALCULO DE TUBERIAS de Rafa, con mejoras). Sin dependencias.
+   Lo usan la app independiente (tuberias.html) y CAD Clima 2D.
+   ===================================================================== */
+(function(G){
+'use strict';
+/* ---- materiales: [Q mín (l/s), denominación, D interior (mm)] ------
+   Q mín: el tramo toma el mayor diámetro cuyo Q mín no supera su caudal.
+   Las filas marcadas con «+» son ampliaciones respecto a la hoja original. */
+const MAT={
+ CU:{n:'Cobre',rug:0.0015,t:[[0,'CU-10',8,'+'],[0.024,'CU-12',10,'+'],[0.044,'CU-15',13],[0.07,'CU-18',16],[0.13,'CU-22',20],[0.25,'CU-28',26],[0.5,'CU-35',33],[0.89,'CU-42',40],[1.53,'CU-54',51.6],[3.19,'CU-64',61],[5,'CU-76',73],[7,'CU-89',85],[9.5,'CU-108',104],[15,'CU-133',127,'+']]},
+ AC:{n:'Acero DIN 2440',rug:0.045,t:[[0,'AC 3/8',12.5],[0.06,'AC 1/2',16],[0.12,'AC 3/4',21.6],[0.28,'AC 1',27.2],[0.5,'AC 1 1/4',35.9],[0.89,'AC 1 1/2',41.8],[1.39,'AC 2',53],[2.78,'AC 2 1/2',68.8],[5.58,'AC 3',80.8],[8.72,'AC 4',105.3],[14.8,'AC 5',130],[22.56,'AC 6',155.4],[32.24,'AC 8',206.5],[56.93,'AC 10',260.4],[90.53,'AC 12',309.7],[128.06,'AC 16',388.8],[201.83,'AC 20',495.4],[327.67,'AC 24',597.4],[476.49,'AC 32',797]]},
+ PEX:{n:'PEX (Wirsbo)',rug:0.007,t:[[0,'PEX-16',12.4],[0.06,'PEX-20',16.2],[0.18,'PEX-25',20.4],[0.32,'PEX-32',26.2],[0.54,'PEX-40',32.6],[1.25,'PEX-50',40.8],[1.9,'PEX-63',51.4],[3,'PEX-75',61.4],[5,'PEX-90',73.6],[7.5,'PEX-110',90],[11,'PEX-125',102.2,'+']]},
+ PP20:{n:'PPR PN 20',rug:0.007,t:[[0,'PP20-20',13.2],[0.07,'PP20-25',16.6],[0.14,'PP20-32',21.2],[0.2,'PP20-40',26.6],[0.5,'PP20-50',33.4],[0.9,'PP20-63',42],[1.6,'PP20-75',50],[2.6,'PP20-90',60],[4.4,'PP20-110',73.4],[6.6,'PP20-125',83.2],[9,'PP20-160',106.8,'+']]},
+ PP16:{n:'PPR PN 16',rug:0.007,t:[[0,'PP16-20',14.4],[0.09,'PP16-25',18],[0.17,'PP16-32',23],[0.35,'PP16-40',28.8],[0.65,'PP16-50',36.2],[1.1,'PP16-63',45.6],[2.1,'PP16-75',54.2],[3.4,'PP16-90',65],[5.2,'PP16-110',79.8],[7.5,'PP16-125',90.8],[10,'PP16-160',116.2,'+']]},
+ PP10:{n:'PPR PN 10',rug:0.007,t:[[0,'PP10-20',16.2],[0.12,'PP10-25',20.4],[0.25,'PP10-32',26],[0.45,'PP10-40',32.6],[0.85,'PP10-50',40.8],[1.6,'PP10-63',51.4],[2.8,'PP10-75',61.2],[4.6,'PP10-90',73.6],[6.8,'PP10-110',90],[10,'PP10-125',102.2],[11,'PP10-160',130.8,'+']]},
+ PE6:{n:'PE PN 6',rug:0.007,t:[[0,'PE6-63',58.2],[4,'PE6-75',69.2],[5.64,'PE6-90',83],[8.66,'PE6-110',101.6],[13,'PE6-125',115.4],[16.7,'PE6-140',129.2],[21,'PE6-160',147.6],[27.4,'PE6-200',184.6],[42,'PE6-225',207.8],[54.3,'PE6-250',230.8],[65,'PE6-315',290.8],[110,'PE6-355',327.8,'+']]},
+ PE10:{n:'PE PN 10',rug:0.007,t:[[0,'PE10-32',27.4],[0.55,'PE10-40',35.2],[1.2,'PE10-50',44],[2,'PE10-63',55.4],[3.5,'PE10-75',66],[5.13,'PE10-90',79.2],[8,'PE10-110',96.8],[11.8,'PE10-125',110.2],[15.3,'PE10-140',123.4],[19.1,'PE10-160',141],[25,'PE10-200',176.2],[38,'PE10-225',198.2],[49.4,'PE10-250',220.4],[60,'PE10-315',277.6],[100,'PE10-355',312.8,'+']]},
+ PE16:{n:'PE PN 16',rug:0.007,t:[[0,'PE16-20',15.4],[0.12,'PE16-25',20.4],[0.25,'PE16-32',26.2],[0.5,'PE16-40',32.6],[0.9,'PE16-50',40.8],[1.6,'PE16-63',51.4],[3.11,'PE16-75',61.4],[4.44,'PE16-90',73.6],[6.81,'PE16-110',90],[10,'PE16-125',102.2],[13.1,'PE16-140',114.6],[16.5,'PE16-160',130.8],[21.5,'PE16-200',163.6],[33.6,'PE16-225',184],[42.5,'PE16-250',204.6],[52.6,'PE16-315',257.8],[90,'PE16-355',290.6,'+']]},
+ PVC10:{n:'PVC PN 10',rug:0.007,t:[[0,'PVC10-40',36.2],[0.93,'PVC10-50',45.2],[1.6,'PVC10-63',57],[3.32,'PVC10-75',67.8],[5.05,'PVC10-90',81.4],[7.8,'PVC10-110',101.6],[13.78,'PVC10-125',115.4],[17.78,'PVC10-160',147.6],[29.08,'PVC10-200',184.6],[45.49,'PVC10-250',230.8],[71.12,'PVC10-315',290.8],[112.9,'PVC10-400',369.4,'+']]},
+ PVC16:{n:'PVC PN 16',rug:0.007,t:[[0,'PVC16-25',21.2],[0.28,'PVC16-32',27.2],[0.52,'PVC16-40',34],[0.82,'PVC16-50',42.6],[1.42,'PVC16-63',53.6],[2.93,'PVC16-75',63.8],[4.48,'PVC16-90',76.6],[6.91,'PVC16-110',96.8],[12.51,'PVC16-125',110.2],[16.21,'PVC16-160',141],[26.54,'PVC16-200',176.2],[41.45,'PVC16-250',220.4],[64.85,'PVC16-315',277.6],[102.88,'PVC16-400',352.6,'+']]},
+ PVC20:{n:'PVC PN 20',rug:0.007,t:[[0,'PVC20-20',16.2],[0.1,'PVC20-25',20.4],[0.26,'PVC20-32',26.2],[0.49,'PVC20-40',32.6],[0.75,'PVC20-50',40.8],[1.3,'PVC20-63',51.4],[2.7,'PVC20-75',61.4],[4.15,'PVC20-90',73.6],[6.38,'PVC20-110',93.8],[11.75,'PVC20-125',106.6],[15.17,'PVC20-160',136.4],[24.84,'PVC20-200',170.6],[38.85,'PVC20-250',213.2],[60.68,'PVC20-315',268.6],[96.32,'PVC20-400',341.2,'+']]}
+};
+const MATORD=['AC','CU','PEX','PP10','PP16','PP20','PE6','PE10','PE16','PVC10','PVC16','PVC20'];
+/* longitudes equivalentes por unidad (m), Manual Carrier pág. 3-19/3-20:
+   [D interior, codo, válvula normal (mariposa/compuerta), válvula de asiento] */
+const LEQ=[[0,0.35,0.15,4.5],[12,0.42,0.18,5.1],[16,0.48,0.21,5.4],[21.6,0.61,0.27,6.6],[27.2,0.79,0.3,8.7],[35.9,1,0.46,11.1],[41.8,1.2,0.54,12.6],[53,1.5,0.7,16.5],[68.8,1.8,0.85,20.7],[80.8,2.3,0.98,25.2],[105.3,3,1.4,36.8],[130,4,1.8,42.6],[155.4,4.9,2.1,52],[206.5,6.1,2.7,67.1],[260.4,7.7,3.6,85.4],[309.7,9.1,3.9,97.5],[388.8,11.6,5.1,125],[495.4,15.3,6.6,158.5],[597,18.3,7.5,186],[797,24.4,10,248]];
+/* temperatura del agua: [etiqueta, viscosidad cinemática m²/s, calor específico kcal/kg·K] (bajo 0 ºC: agua con glicol) */
+const TEMP=[['-15 ºC (glicol)',1.40e-5,0.77],['-10 ºC (glicol)',7.71e-6,0.8],['-5 ºC (glicol)',5.69e-6,0.84],['0 ºC (glicol)',3.64e-6,0.88],['7 ºC',1.43e-6,1],['12 ºC',1.24e-6,1],['20 ºC',1.01e-6,1],['30 ºC',8.04e-7,1],['40 ºC',6.61e-7,1],['50 ºC',5.56e-7,1],['60 ºC',4.77e-7,1],['70 ºC',4.15e-7,1],['80 ºC',3.67e-7,1],['90 ºC',3.28e-7,1]];
+const ENTRADA=['W','kcal/h','l/h'];
+
+const num=v=>{if(v==null||v==='')return 0;const x=+String(v).replace(',','.');return isFinite(x)?x:0};
+function matchLE(arr,v,key){let k=-1;for(let i=0;i<arr.length;i++){if(key(arr[i])<=v+1e-12)k=i;else break}return k}
+function leqFor(D){const i=Math.max(0,matchLE(LEQ,D,r=>r[0]));return LEQ[i]}
+function lambdaOf(Re,D,rug,mode){
+  if(!(Re>0))return 0;
+  if(mode==='blasius')return 0.316/Math.pow(Re,0.25);           // hoja original (tubo liso)
+  if(Re<2300)return 64/Re;
+  const e=rug/D;let l=0.25/Math.pow(Math.log10(e/3.7+5.74/Math.pow(Re,0.9)),2); // Swamee-Jain como arranque
+  for(let k=0;k<30;k++){const n=Math.pow(-2*Math.log10(e/3.7+2.51/(Re*Math.sqrt(l))),-2);if(Math.abs(n-l)<1e-10){l=n;break}l=n}
+  return l}
+function pickDiam(mat,Q,z,tabs){const T=(tabs||MAT)[mat];if(!T)return null;const t=T.t;let i=matchLE(t,Q,r=>r[0]);if(i<0)i=0;i=Math.min(t.length-1,Math.max(0,i+(z|0)));
+  return {i,den:t[i][1],D:t[i][2],qmin:t[i][0],qnext:i+1<t.length?t[i+1][0]:null,top:i===t.length-1&&Q>t[i][0]}}
+
+/* proj = {temp:4, dt:5, entrada:'W'|'kcal/h'|'l/h', friccion:'colebrook'|'blasius', idaRet:true,
+           dpGen, dpTerm, dpVar (m.c.a.), tramos:[{i,f,L,codos,vn,va,term,sim,mat,z,dn?,nota}]}
+   dn fija el diámetro (denominación) en vez de elegirlo por tabla. */
+function calc(proj,tabs){
+  tabs=tabs||MAT;
+  const p=Object.assign({temp:4,dt:5,entrada:'W',friccion:'colebrook',idaRet:true,dpGen:0,dpTerm:0,dpVar:0},proj||{});
+  const TT=TEMP[Math.max(0,Math.min(TEMP.length-1,p.temp|0))],nu=TT[1],ce=TT[2],dt=num(p.dt)||5;
+  const T=(p.tramos||[]).map((r,k)=>Object.assign({k},r,{i:String(r.i??'').trim(),f:String(r.f??'').trim()}));
+  const warn=[];
+  // potencia/caudal acumulado aguas abajo
+  const byI=new Map();for(const r of T){if(!byI.has(r.i))byI.set(r.i,[]);byI.get(r.i).push(r)}
+  const memo=new Map(),stack=new Set();
+  const qOwn=r=>{const v=num(r.term);if(!(v>0))return 0;if(p.entrada==='l/h')return v/3600;const kcal=p.entrada==='kcal/h'?v:v*0.86;return kcal/dt/ce/3600};
+  const pOwn=r=>{const v=num(r.term);if(p.entrada==='l/h')return 0;return p.entrada==='kcal/h'?v/0.86:v};
+  function acc(r){if(memo.has(r.k))return memo.get(r.k);if(stack.has(r.k)){warn.push(`La red tiene un bucle en el tramo ${r.i}-${r.f}.`);return {q:0,P:0}}
+    stack.add(r.k);let q=0,P=0;const s=(r.sim==null||r.sim==='')?100:num(r.sim);
+    if(r.i===r.f){}else if(num(r.term)>0){q=qOwn(r);P=pOwn(r)}else{for(const c of byI.get(r.f)||[]){if(c===r)continue;const a=acc(c);q+=a.q;P+=a.P}}
+    q*=s/100;P*=s/100;stack.delete(r.k);const o={q,P};memo.set(r.k,o);return o}
+  const rows=T.map(r=>{const a=acc(r);const mat=r.mat||'AC';
+    let d=null;if(r.dn){const t=(tabs[mat]||{t:[]}).t;const i=t.findIndex(x=>x[1]===r.dn);if(i>=0)d={i,den:t[i][1],D:t[i][2],qmin:t[i][0],qnext:i+1<t.length?t[i+1][0]:null,fixed:1}}
+    if(!d)d=pickDiam(mat,a.q,r.z,tabs);
+    if(!d||!(d.D>0)){warn.push(`Tramo ${r.i}-${r.f}: el material ${mat} no tiene diámetro para ${a.q.toFixed(2)} l/s.`);return Object.assign({},r,{mat,q:a.q,P:a.P,err:1})}
+    if(d.top)warn.push(`Tramo ${r.i}-${r.f}: ${a.q.toFixed(2)} l/s supera la tabla de ${mat}; se toma el mayor diámetro (${d.den}).`);
+    const D=d.D/1000,A=Math.PI*D*D/4,v=a.q/1000/A,Re=v*D/nu,lam=lambdaOf(Re,D,(tabs[mat]||MAT[mat]).rug/1000,p.friccion);
+    const lq=leqFor(d.D),L=num(r.L),Le=L+num(r.codos)*lq[1]+num(r.vn)*lq[2]+num(r.va)*lq[3];
+    const j=v>0?1000*lam*v*v/(2*9.8*D):0;   // mm.c.a. por metro (una tubería)
+    return Object.assign({},r,{mat,q:a.q,P:a.P,qlh:a.q*3600,den:d.den,D:d.D,fixed:!!d.fixed,v,Re,lam,Le,j,dpT:j*Le,vol:A*L*1000})});
+  // pérdida acumulada desde el origen
+  const byF=new Map();for(const r of rows)if(r.f)byF.set(r.f,r);
+  const done=new Map();
+  function cum(r,depth){if(done.has(r.k))return done.get(r.k);if(depth>2000)return 0;const par=r.i&&byF.get(r.i);const t0=par&&par!==r?cum(par,depth+1):0;const c=t0+(r.dpT||0);r.ap0=t0;r.ap=c;done.set(r.k,c);return c}
+  for(const r of rows)cum(r,0);
+  const roots=rows.filter(r=>!byF.get(r.i));if(rows.length&&roots.length!==1)warn.push(roots.length?`Hay ${roots.length} tramos de arranque (${roots.map(r=>r.i+'-'+r.f).join(', ')}); se calcula cada rama desde su arranque.`:'No hay tramo de arranque.');
+  const ok=rows.filter(r=>!r.err);
+  const red=ok.length?Math.max(...ok.map(r=>r.ap||0))/1000:0;
+  const crit=ok.reduce((b,r)=>(!b||(r.ap||0)>(b.ap||0))?r:b,null);
+  const path=[];if(crit){let c=crit,g=0;while(c&&g++<2000){path.unshift(c.i+'-'+c.f);c=byF.get(c.i);if(c===crit)break}}
+  const k2=p.idaRet?2:1,redTot=red*k2,bomba=redTot+num(p.dpGen)+num(p.dpTerm)+num(p.dpVar);
+  const med=new Map();for(const r of ok){const m=med.get(r.den)||{den:r.den,mat:r.mat,D:r.D,L:0};m.L+=num(r.L)*k2;med.set(r.den,m)}
+  const medicion=[...med.values()].sort((a,b)=>MATORD.indexOf(a.mat)-MATORD.indexOf(b.mat)||a.D-b.D);
+  return {rows,warn,nu,ce,dt,k2,
+    resumen:{vmax:ok.length?Math.max(...ok.map(r=>r.v)):0,jmax:ok.length?Math.max(...ok.map(r=>r.j)):0,qmax:ok.length?Math.max(...ok.map(r=>r.qlh/1000)):0,
+      red,redTot,bomba,caudalBomba:roots.reduce((s,r)=>s+(r.qlh||0),0)/1000,vol:ok.reduce((s,r)=>s+r.vol,0)*k2,crit:path},
+    medicion}}
+
+G.HIDRO={MAT,MATORD,LEQ,TEMP,ENTRADA,calc,pickDiam,lambdaOf,leqFor,num,version:'1.0'};
+})(typeof window!=='undefined'?window:globalThis);
+
+/* =====================================================================
+   AGUA: tuberías de agua (clima, calefacción, ACS de primario) dibujadas
+   en unifilar y calculadas con el motor HIDRO (mismos criterios que la
+   app de tuberías). Cada línea representa ida + retorno.
+   ===================================================================== */
+TFAM.GEN={n:'Generador (enfriadora, bomba de calor, caldera)',pow:1,wat:1,net:'pipe',gen:1};
+Object.assign(TERM,{GEN:{n:'Generador',w:1200,h:800}});
+Object.assign(SYM,{GEN:['Generador','EQUIPOS',6]});
+if(!DEF.term.GEN)DEF.term.GEN={w:1200,h:800,q:0,pf:0,pc:0,dt:5};
+const TUBAPP='https://rafaparri.github.io/cad-clima/tuberias.html';
+let HWD={mat:'AC',modo:'F',tempF:4,tempC:9,dt:5,fr:'colebrook',ir:true,dpGen:3,dpTerm:2,dpVar:0,tvn:2,tva:1,h:150};
+try{Object.assign(HWD,JSON.parse(localStorage.getItem('cadclima.agua')||'{}'))}catch(e){}
+const hwSave=()=>{try{localStorage.setItem('cadclima.agua',JSON.stringify(HWD))}catch(e){}};
+const hwTabs=()=>{try{const t=JSON.parse(localStorage.getItem('tuberias.tablas.v1')||'null');if(t&&t.AC)return t}catch(e){}return HIDRO.MAT};
+const isHw=e=>e&&e.t==='pline'&&!!e.hw;
+const plen=P=>{let s=0;for(let i=0;i<P.length-1;i++)s+=dist(P[i],P[i+1]);return s};
+function pathAt(P,s){let c=0;for(let i=0;i<P.length-1;i++){const L=dist(P[i],P[i+1]);if(c+L>=s||i===P.length-2){const t=L>0?Math.max(0,Math.min(1,(s-c)/L)):0;return {p:[P[i][0]+(P[i+1][0]-P[i][0])*t,P[i][1]+(P[i+1][1]-P[i][1])*t],seg:i,ang:Math.atan2(P[i+1][1]-P[i][1],P[i+1][0]-P[i][0])}}c+=L}return {p:P[0],seg:0,ang:0}}
+function vertS(P){const o=[];let c=0;for(let i=1;i<P.length-1;i++){c+=dist(P[i-1],P[i]);const a1=Math.atan2(P[i][1]-P[i-1][1],P[i][0]-P[i-1][0]),a2=Math.atan2(P[i+1][1]-P[i][1],P[i+1][0]-P[i][0]);let d=Math.abs(a2-a1);if(d>Math.PI)d=2*Math.PI-d;if(d>0.26)o.push(c)}return o}
+const matOpts=(sel)=>HIDRO.MATORD.map(m=>`<option value="${m}"${m===sel?' selected':''}>${m} · ${esc(hwTabs()[m].n)}</option>`).join('');
+
+/* ---------- TUBAGUA: dibujar tubería de agua (unifilar ida + retorno) ---------- */
+async function cPipeW(){
+  ensureLayer('AGUA',5);let mat=HWD.mat;
+  let p0;for(;;){p0=await gp(`Punto inicial de la tubería de agua (${mat}) o [Material]`,{kws:['M']});if(p0==null)return;
+    if(p0==='M'){const k=await gkw('Material [Acero/Cobre/pEx/pp10/pp16/pp20/pe6/pe10/pe16/pvc10/pvc16/pvc20] <'+mat+'>',['A','C','E','PP10','PP16','PP20','PE6','PE10','PE16','PVC10','PVC16','PVC20'],null);if(k){mat={A:'AC',C:'CU',E:'PEX'}[k]||k;HWD.mat=mat;hwSave()}continue}break}
+  const pts=[p0];
+  for(;;){const q=await gp('Siguiente punto [desHacer] (Intro para terminar)',{base:pts[pts.length-1],kws:['H','U'],enter:true,prev:c=>[PL_([...pts,c],false,{layer:'AGUA'})]});
+    if(q===null)break;if(q==='H'||q==='U'){if(pts.length>1)pts.pop();continue}pts.push(q)}
+  if(pts.length<2)return;
+  const e=add(PL_(pts,false,{layer:'AGUA',hw:{mat}}));
+  // conectar terminales de agua que estén junto a la nueva tubería y sin red
+  let n=0;for(const t of ents){if(t.t!=='term'||!TFAM[t.k]||!TFAM[t.k].wat||termLinks(t).length)continue;const r=nearOnPath(e.pts,[t.x,t.y]);if(r&&r.d<=linkLim(t,e,r.seg)&&linkTo(t,e))n++}
+  after();msg(`Tubería de agua (${mat}) de ${hnum(plen(pts)/1000,2)} m${n?`; ${n} terminal(es) conectado(s)`:''}. Datos de válvulas y tramos verticales con DATOSTUB; cálculo con CALCTUB.`,'c')}
+
+/* ---------- DATOSTUB: material, accesorios y tramo vertical de una tubería ---------- */
+async function cPipeData(){
+  const r=await gpick('Designe la tubería de agua');if(!r)return;const e=r.e;
+  if(e.t!=='pline'){msg('No es una polilínea','e');return}
+  const h=Object.assign({mat:HWD.mat,dn:'',lv:0,cod:0,vn:0,va:0,nota:''},e.hw||{});
+  const tabs=hwTabs();
+  const ok=await new Promise(res0=>{let fin=false;const res=v=>{if(!fin){fin=true;res0(v)}};
+    const dnOpts=m=>`<option value="">automático</option>`+(tabs[m]||{t:[]}).t.map(x=>`<option${x[1]===h.dn?' selected':''}>${esc(x[1])}</option>`).join('');
+    dialog('Datos de la tubería de agua',`<p class="tip" style="margin:0 0 .6rem">${e.hw?'':'Esta polilínea pasará a ser tubería de agua. '}Longitud en planta ${hnum(plen(e.pts)/1000,2)} m. Los accesorios y el tramo vertical se suman al primer tramo de la línea (desde su punto inicial).</p>
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:.45rem .8rem;align-items:center">
+      <span>Material</span><select id="hwM" class="inp">${matOpts(h.mat)}</select>
+      <span>Diámetro</span><select id="hwD" class="inp">${dnOpts(h.mat)}</select>
+      <span>Tramo vertical adicional (m)</span><input id="hwV" class="inp" value="${h.lv||0}">
+      <span>Codos adicionales</span><input id="hwC" class="inp" value="${h.cod||0}">
+      <span>Válvulas normales (mariposa, bola, compuerta)</span><input id="hwN" class="inp" value="${h.vn||0}">
+      <span>Válvulas de asiento</span><input id="hwA" class="inp" value="${h.va||0}">
+      <span>Nota</span><input id="hwT" class="inp" value="${esc(h.nota||'')}"></div>
+      <p class="tip" style="margin:.6rem 0 0">Equivalencias: 1 filtro = 3 válvulas normales; 1 válvula de retención = 1/4 de válvula de asiento. Los codos de la polilínea se cuentan solos.</p>`,
+      [['Cancelar',()=>res(null)],['Aceptar',()=>res({mat:$('#hwM').value,dn:$('#hwD').value,lv:num($('#hwV').value),cod:num($('#hwC').value),vn:num($('#hwN').value),va:num($('#hwA').value),nota:$('#hwT').value}),true]],true);
+    $('#hwM').onchange=ev=>{h.dn='';$('#hwD').innerHTML=dnOpts(ev.target.value)};onDlgClose(()=>fin,()=>res(null))});
+  if(!ok)return;mod();e.hw=ok;if(e.layer!=='AGUA'){ensureLayer('AGUA',5);e.layer='AGUA'}delete e._bb;HWD.mat=ok.mat;hwSave();after();msg('Datos de la tubería guardados','c')}
+
+/* ---------- red desde el dibujo ---------- */
+function hwNetwork(modo){
+  const tol=60,pipes=ents.filter(e=>isHw(e)&&vis(e)&&e.pts.length>1),warn=[];
+  const nodes=[];const nodeAt=p=>{for(const n of nodes)if(dist(n.p,p)<=tol)return n;const n={p:[p[0],p[1]],id:nodes.length,adj:[]};nodes.push(n);return n};
+  const terms=ents.filter(t=>t.t==='term'&&TFAM[t.k]&&TFAM[t.k].wat&&vis(t));
+  const st=new Map(pipes.map(e=>[e,new Set([0,Math.round(plen(e.pts))])]));
+  for(const a of pipes)for(const end of [a.pts[0],a.pts[a.pts.length-1]])for(const b of pipes){if(a===b)continue;const r=nearOnPath(b.pts,end);if(r&&r.d<=tol)st.get(b).add(Math.round(r.s))}
+  const tl=[];for(const t of terms){const lk=termLinks(t).filter(x=>isHw(x.o));if(!lk.length){if(t.k==='GEN'||TFAM[t.k].pow)warn.push(`${t.mod||TFAM[t.k].n} sin conectar a ninguna tubería de agua.`);continue}const x=lk[0];st.get(x.o).add(Math.round(x.s));tl.push({t,o:x.o,s:x.s,p:x.p,d:x.d})}
+  const edges=[];
+  for(const e of pipes){const P=e.pts,S=[...st.get(e)].sort((a,b)=>a-b).filter((v,i,A)=>i===0||v-A[i-1]>1),vs=vertS(P),h=e.hw||{};
+    for(let i=0;i<S.length-1;i++){const s0=S[i],s1=S[i+1],a=nodeAt(pathAt(P,s0).p),b=nodeAt(pathAt(P,s1).p);if(a===b)continue;
+      const ed={e,s0,s1,a,b,L:(s1-s0)/1000,codos:vs.filter(v=>v>s0+1&&v<s1-1).length,vn:0,va:0,mat:h.mat||HWD.mat,dn:h.dn||'',nota:h.nota||''};
+      if(i===0){ed.L+=num(h.lv);ed.codos+=num(h.cod);ed.vn+=num(h.vn);ed.va+=num(h.va)}
+      edges.push(ed);a.adj.push(ed);b.adj.push(ed)}}
+  for(const x of tl){x.n=nodeAt(pathAt(x.o.pts,Math.round(x.s)).p)}
+  const gens=tl.filter(x=>x.t.k==='GEN');
+  return {pipes,nodes,edges,tl,gens,warn}}
+function hwBuild(net,opt){
+  const {edges,tl,gens,warn}=net;const roots=gens.length?gens.map(g=>g.n):[];
+  if(!roots.length)return {err:'No hay generador conectado. Inserte uno con TERMAGUA → Generador sobre el arranque de la tubería (o use la opción Punto de arranque).'};
+  const num_=new Map();let k=1;const seen=new Set(),order=[],q=[];
+  for(const r of roots)if(!num_.has(r)){num_.set(r,k++);q.push(r)}
+  while(q.length){const n=q.shift();for(const ed of n.adj){if(seen.has(ed))continue;seen.add(ed);const o=ed.a===n?ed.b:ed.a;if(num_.has(o)){warn.push(`La red forma un anillo cerca del nudo ${num_.get(o)}: ese tramo no se calcula (las redes en anillo no están soportadas).`);ed.loop=1;continue}num_.set(o,k++);ed.from=n;ed.to=o;order.push(ed);q.push(o)}}
+  const un=edges.filter(e=>!seen.has(e));if(un.length)warn.push(`${un.length} tramo(s) de tubería no llegan al generador: no se calculan.`);
+  const tramos=[];
+  for(const ed of order)tramos.push({i:num_.get(ed.from),f:num_.get(ed.to),L:+ed.L.toFixed(2),codos:ed.codos,vn:ed.vn,va:ed.va,term:'',sim:100,mat:ed.mat,z:0,dn:ed.dn,nota:ed.nota,_ed:ed});
+  let nt=0;for(const x of tl){if(x.t.k==='GEN'||!num_.has(x.n))continue;const t=x.t;const P=opt.modo==='C'?(+t.pc||+t.pf||0):(+t.pf||+t.pc||0);
+    if(!(P>0))warn.push(`${t.mod||TFAM[t.k].n} sin potencia ${opt.modo==='C'?'calorífica':'frigorífica'}: no aporta caudal.`);
+    const ed=x.o.hw||{};tramos.push({i:num_.get(x.n),f:'T'+(++nt),L:+(x.d/1000).toFixed(2),codos:0,vn:opt.tvn,va:opt.tva,term:Math.round(P*1000),sim:100,mat:ed.mat||HWD.mat,z:0,dn:'',nota:t.mod||TFAM[t.k].n,_t:t})}
+  return {tramos}}
+function hwProj(opt,tramos){return {obra:(typeof docName==='string'?docName:'')||'',zona:'Red de agua desde CAD Clima',entrada:'W',temp:opt.temp,dt:opt.dt,friccion:opt.fr,idaRet:opt.ir,dpGen:opt.dpGen,dpTerm:opt.dpTerm,dpVar:opt.dpVar,vlim:2,jlim:40,
+  tramos:tramos.map(t=>{const o=Object.assign({},t);delete o._ed;delete o._t;return o})}}
+function hwLabels(R,tramos){
+  for(const o of ents.filter(e=>e.t==='text'&&e.hwl))rem(o);
+  let n=0;R.rows.forEach((r,i)=>{const ed=tramos[i]._ed;if(!ed||!r.den)return;const m=pathAt(ed.e.pts,(ed.s0+ed.s1)/2);let a=m.ang;if(a>Math.PI/2)a-=Math.PI;if(a<-Math.PI/2)a+=Math.PI;
+    const off=HWD.h*0.6,px=m.p[0]-Math.sin(a)*off,py=m.p[1]+Math.cos(a)*off;
+    add(T_(px,py,HWD.h,`${r.den} · ${hnum(r.qlh,0)} l/h`,a/D2R,'c',{layer:'AGUA',hwl:1}));n++});return n}
+function hwCSV(R){const L=[['Nudo I','Nudo F','L (m)','Codos','V. normales','V. asiento','Potencia (W)','Caudal (l/h)','Material','DN','D int (mm)','v (m/s)','L equiv. (m)','J (mm.c.a./m)','ΔP tramo (mm.c.a.)','ΔP acum. (mm.c.a.)','Nota']];
+  for(const r of R.rows)L.push([r.i,r.f,r.L,r.codos,r.vn,r.va,Math.round(r.P||0),Math.round(r.qlh||0),r.mat,r.den||'',r.D||'',(r.v||0).toFixed(2),(r.Le||0).toFixed(1),(r.j||0).toFixed(2),Math.round(r.dpT||0),Math.round(r.ap||0),r.nota||'']);
+  L.push([]);L.push(['MEDICIÓN']);for(const m of R.medicion)L.push([m.mat,m.den,m.D,m.L.toFixed(1)]);
+  return '﻿'+L.map(r=>r.map(c=>{c=String(c??'').replace('.',',');return /[;"\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(';')).join('\r\n')}
+function hwOpenApp(proj){const s=btoa(unescape(encodeURIComponent(JSON.stringify(proj))));const url=TUBAPP+'#d='+encodeURIComponent(s);
+  try{localStorage.setItem('tuberias.import',JSON.stringify(proj))}catch(e){}const w=window.open(url,'_blank');if(!w)msg('El navegador ha bloqueado la ventana: permita ventanas emergentes para abrir la app de tuberías','e')}
+
+/* ---------- CALCTUB: dimensionar la red de agua dibujada ---------- */
+async function cPipeCalc(){
+  const net=hwNetwork();if(!net.pipes.length){msg('No hay tuberías de agua. Dibújelas con TUBAGUA (o convierta una polilínea con DATOSTUB).','e');return}
+  /* 1. condiciones */
+  const opt=await new Promise(res0=>{let fin=false;const res=v=>{if(!fin){fin=true;res0(v)}};const T=HIDRO.TEMP.map((t,i)=>`<option value="${i}">${t[0]}</option>`).join('');
+    dialog('Cálculo de la red de agua',`<p class="tip" style="margin:0 0 .6rem">${net.pipes.length} tubería(s), ${net.tl.filter(x=>x.t.k!=='GEN').length} terminal(es) y ${net.gens.length} generador(es) conectados. Cada línea dibujada es ida + retorno.</p>
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:.45rem .8rem;align-items:center">
+      <span>Régimen</span><select id="hcM" class="inp"><option value="F"${HWD.modo==='F'?' selected':''}>Frío (potencia frigorífica de los terminales)</option><option value="C"${HWD.modo==='C'?' selected':''}>Calor (potencia calorífica)</option></select>
+      <span>Temperatura del agua</span><select id="hcT" class="inp">${T}</select>
+      <span>Salto térmico (K)</span><input id="hcD" class="inp" value="${HWD.dt}">
+      <span>Factor de fricción</span><select id="hcF" class="inp"><option value="colebrook"${HWD.fr==='colebrook'?' selected':''}>Colebrook con rugosidad (recomendado)</option><option value="blasius"${HWD.fr==='blasius'?' selected':''}>Blasius, tubo liso (hoja original)</option></select>
+      <span>Ida y retorno</span><label><input type="checkbox" id="hcR"${HWD.ir?' checked':''}> sumar la pérdida y la medición ×2</label>
+      <span>ΔP generador / terminal / varios (m.c.a.)</span><span><input id="hcG" class="inp" style="width:4.5rem;display:inline-block" value="${HWD.dpGen}"> <input id="hcE" class="inp" style="width:4.5rem;display:inline-block" value="${HWD.dpTerm}"> <input id="hcV" class="inp" style="width:4.5rem;display:inline-block" value="${HWD.dpVar}"></span>
+      <span>Válvulas en cada terminal</span><span><input id="hcN" class="inp" style="width:4.5rem;display:inline-block" value="${HWD.tvn}"> normales · <input id="hcA" class="inp" style="width:4.5rem;display:inline-block" value="${HWD.tva}"> de asiento</span></div>`,
+      [['Cancelar',()=>res(null)],['Calcular',()=>res({modo:$('#hcM').value,temp:+$('#hcT').value,dt:num($('#hcD').value)||5,fr:$('#hcF').value,ir:$('#hcR').checked,dpGen:num($('#hcG').value),dpTerm:num($('#hcE').value),dpVar:num($('#hcV').value),tvn:num($('#hcN').value),tva:num($('#hcA').value)}),true]],true);
+    const st=()=>{$('#hcT').value=String($('#hcM').value==='C'?HWD.tempC:HWD.tempF)};st();$('#hcM').onchange=st;onDlgClose(()=>fin,()=>res(null))});
+  if(!opt)return;
+  Object.assign(HWD,{modo:opt.modo,dt:opt.dt,fr:opt.fr,ir:opt.ir,dpGen:opt.dpGen,dpTerm:opt.dpTerm,dpVar:opt.dpVar,tvn:opt.tvn,tva:opt.tva});if(opt.modo==='C')HWD.tempC=opt.temp;else HWD.tempF=opt.temp;hwSave();
+  /* 2. red y cálculo */
+  let gens=net.gens;
+  if(!gens.length){const p=await gp('No hay generador conectado: designe el punto de arranque de la red sobre una tubería');if(!p||typeof p==='string')return;
+    let best=null;for(const e of net.pipes){const r=nearOnPath(e.pts,p);if(r&&(!best||r.d<best.d))best={e,r}}if(!best||best.r.d>500){msg('Ese punto no está sobre una tubería de agua','e');return}
+    const n=net.nodes.find(n=>dist(n.p,best.r.p)<=60);if(!n){msg('El arranque debe estar en un extremo o en una derivación de la tubería','e');return}net.gens=[{n,t:{k:'GEN'}}]}
+  const B=hwBuild(net,opt);if(B.err){msg(B.err,'e');return}
+  const proj=hwProj(opt,B.tramos),R=HIDRO.calc(proj,hwTabs()),W=[...net.warn,...R.warn],s=R.resumen;
+  /* 3. resultados */
+  const rows=R.rows.map((r,i)=>`<tr${s.crit.includes(r.i+'-'+r.f)?' style="background:rgba(80,150,255,.12)"':''}><td>${r.i}</td><td>${r.f}</td><td style="text-align:right">${hnum(+r.L,2)}</td><td style="text-align:right">${r.codos||0}</td><td style="text-align:right">${hnum(r.P||0,0)}</td><td style="text-align:right">${hnum(r.qlh||0,0)}</td><td><b>${esc(r.den||'—')}</b></td><td style="text-align:right${r.v>2?';color:#e0a030':''}">${hnum(r.v||0,2)}</td><td style="text-align:right${r.j>40?';color:#e0a030':''}">${hnum(r.j||0,1)}</td><td style="text-align:right">${hnum(r.ap||0,0)}</td><td>${esc(r.nota||'')}</td></tr>`).join('');
+  const med=R.medicion.map(m=>`<tr><td>${esc(m.den)}</td><td style="text-align:right">${hnum(m.D,1)}</td><td style="text-align:right">${hnum(m.L,1)} m</td></tr>`).join('');
+  const act=await new Promise(res0=>{let fin=false;const res=v=>{if(!fin){fin=true;res0(v)}};
+    dialog('Red de agua dimensionada',`<div style="display:flex;gap:1rem;flex-wrap:wrap;margin:0 0 .6rem">
+      <div><b style="font-size:1.3em">${hnum(s.bomba,2)} m.c.a.</b><br><span class="tip">Altura de bomba</span></div><div><b style="font-size:1.3em">${hnum(s.caudalBomba,2)} m³/h</b><br><span class="tip">Caudal de bomba</span></div>
+      <div><b style="font-size:1.3em">${hnum(s.redTot,2)} m.c.a.</b><br><span class="tip">Pérdida red ${opt.ir?'(ida + retorno)':'(solo ida)'}</span></div><div><b style="font-size:1.3em">${hnum(s.vmax,2)} m/s</b><br><span class="tip">Velocidad máxima</span></div><div><b style="font-size:1.3em">${hnum(s.vol,0)} l</b><br><span class="tip">Agua en tuberías</span></div></div>
+      ${W.length?`<ul style="color:#e0a030;margin:0 0 .5rem;padding-left:1.2rem">${W.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:''}
+      <div style="max-height:42vh;overflow:auto"><table class="lmt" style="width:100%;border-collapse:collapse"><thead><tr><th>I</th><th>F</th><th>L m</th><th>Codos</th><th>Potencia W</th><th>Caudal l/h</th><th>DN</th><th>v m/s</th><th>J mm.c.a./m</th><th>ΔP acum.</th><th>Nota</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="tip" style="margin:.5rem 0 .3rem">Camino crítico: ${esc(s.crit.join(' → '))} (sombreado). Tramos T = conexión de cada terminal.</p>
+      <details><summary>Medición (${opt.ir?'ida y retorno':'solo ida'})</summary><table class="lmt" style="border-collapse:collapse;margin-top:.3rem"><thead><tr><th>Medida</th><th>D int mm</th><th>Longitud</th></tr></thead><tbody>${med}</tbody></table></details>`,
+      [['Cerrar',()=>res(null)],['Exportar CSV',()=>res('csv')],['Abrir en la app',()=>res('app')],['Rotular en el plano',()=>res('lab'),true]],true);onDlgClose(()=>fin,()=>res(null))});
+  if(act==='lab'){mod();const n=hwLabels(R,B.tramos);after();msg(`${n} tramo(s) rotulados con su diámetro y caudal (capa AGUA). Al volver a calcular se sustituyen.`,'c')}
+  else if(act==='csv'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([hwCSV(R)],{type:'text/csv'}));a.download='RED AGUA.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+  else if(act==='app')hwOpenApp(proj);
+  return R}
+async function cPipeApp(){const net=hwNetwork();if(!net.pipes.length){window.open(TUBAPP,'_blank');return}
+  const opt={modo:HWD.modo,temp:HWD.modo==='C'?HWD.tempC:HWD.tempF,dt:HWD.dt,fr:HWD.fr,ir:HWD.ir,dpGen:HWD.dpGen,dpTerm:HWD.dpTerm,dpVar:HWD.dpVar,tvn:HWD.tvn,tva:HWD.tva};
+  const B=hwBuild(net,opt);if(B.err){msg(B.err+' Se abre la app vacía.','e');window.open(TUBAPP,'_blank');return}hwOpenApp(hwProj(opt,B.tramos))}
+
 const CMDS=[
   ['ACOACTUALIZAR','DIMSTYLEAPPLY','Actualizar cotas','Anotar',cDimUpdate,'Aplica el estilo de cota actual a las cotas que designe.'],
   ['ACOINSPEC','DIMINSPECT','Cota de inspección','Anotar',cDimInspect,'Añade marco, etiqueta y frecuencia de inspección a cotas.'],
@@ -4849,7 +5090,11 @@ const CMDS=[
   ['REJILLA','REJ','Rejilla','Clima',()=>cTerm('REJ'),'Rejilla de impulsión o retorno con tamaño y caudal de aire (m³/h).'],
   ['CATALOGO','CAT CATEQ','Catálogo','Clima',()=>cCatalog(),'Catálogo de difusión (Madel, Koolair, Airzone) y equipos (Daikin, Mitsubishi Electric, Midea, Airlan…). Inserta, añade equipos concretos o genéricos y abre las webs de los fabricantes.'],
   ['EQUIPO','EQUIPOAIRE','Equipo de aire','Clima',()=>cCatalog('EQ'),'Inserta una unidad de conductos desde el catálogo. Conectada a un conducto, marca el origen de la red.'],
-  ['TERMAGUA','FANCOIL FC UTA AEROTERMO','Terminal de agua','Clima',async()=>{const k=await gkw('Tipo [Fan coil/Uta/Aerotermo/Batería] <Fan coil>',['F','U','A','B'],'F');if(k)await cTerm({F:'FC',U:'UTA',A:'AER',B:'BAT'}[k])},'Fan coil, UTA, aerotermo o batería de agua con potencia y caudal de agua; se conecta a una tubería.'],
+  ['TERMAGUA','FANCOIL FC UTA AEROTERMO GENERADOR','Terminal de agua','Clima',async()=>{const k=await gkw('Tipo [Fan coil/Uta/Aerotermo/Batería/Generador] <Fan coil>',['F','U','A','B','G'],'F');if(k)await cTerm({F:'FC',U:'UTA',A:'AER',B:'BAT',G:'GEN'}[k])},'Fan coil, UTA, aerotermo, batería de agua o generador (enfriadora, bomba de calor, caldera) con potencia; se conecta a una tubería.'],
+  ['TUBAGUA','TAG TUBERIAAGUA','Tubería de agua','Clima',cPipeW,'Tubería de agua en unifilar (ida + retorno) con su material; conecta los terminales de agua que toque.'],
+  ['DATOSTUB','DTUB','Datos de tubería','Clima',cPipeData,'Material, diámetro fijo, tramo vertical, codos y válvulas de una tubería de agua (o convierte una polilínea en tubería de agua).'],
+  ['CALCTUB','CTUB DIMTUB','Calcular tuberías','Clima',cPipeCalc,'Saca la red de agua del dibujo (generador, tuberías y terminales), dimensiona cada tramo con los criterios de la app de tuberías, da la bomba y la medición, y rotula los diámetros.'],
+  ['APPTUB','APPTUBERIAS','App de tuberías','Clima',cPipeApp,'Abre la app de cálculo de tuberías con la red de agua del plano.'],
   ['CARGAS','CARGASTERM IMPORTARCARGAS','Cargas térmicas','Clima',cLoads,'Lee la ficha .json de la skill de diseño HVAC (cargas por estancia), propone difusores y equipos del catálogo y los coloca en el plano.'],
   ['UNIRCONDUCTO','UDU JOINDUCT','Unir conductos','Clima',cDuctJoin,'Lleva el extremo de un conducto hasta otro conducto existente: derivación recta o en zapato si llega a su cuerpo, o unión extremo con extremo.'],
   ['REPARTO','REPARTIR REPCAUDAL','Repartir caudal','Clima',cDistrib,'Toma el caudal del equipo (el suyo, uno estándar por kW o una unidad del catálogo de esa potencia) y lo reparte entre los difusores en proporción a la carga térmica de cada estancia.'],
@@ -5002,6 +5247,7 @@ PREDIMENSIONAR:`<path d="M2 9h13v12"/><path d="M2 15h7v6"/><path d="M15 3h7M18.5
 EDITCONDUCTO:`<path d="M2 8h12v13"/><path d="M2 14h6v7"/><path d="M14 10l6-6 2 2-6 6h-2z" stroke="${IA}"/>`,
 MURO:`<rect x="2" y="8" width="20" height="8"/><path d="M5 16l5-8M10 16l5-8M15 16l5-8" stroke="${IA}"/>`,
 TUBERIA:`<path d="M3 18h7V6h11" stroke="${IY}" stroke-dasharray="3 2"/><circle cx="3" cy="18" r="1.6" fill="${IY}" stroke="${IY}"/>`,
+TUBAGUA:`<path d="M3 18h7V6h11" stroke="#3b82f6" stroke-width="2.2"/><path d="M7 4c0 2-2 3-2 4.5a2 2 0 004 0C9 7 7 6 7 4z" stroke="${IA}"/>`,DATOSTUB:`<path d="M3 18h7V6h11" stroke="#3b82f6" stroke-width="2.2"/><path d="M14 13h7M14 17h7M14 21h5" stroke="${IA}"/>`,CALCTUB:`<path d="M3 18h7V6h11" stroke="#3b82f6" stroke-width="2.2"/><text x="13" y="21" font-size="9" fill="currentColor" stroke="none">DN</text>`,APPTUB:`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 13h8M8 16h5" stroke="${IA}"/>`,
 DIFUSOR:`<rect x="3" y="3" width="18" height="18"/><rect x="8" y="8" width="8" height="8" stroke="${IG}"/><path d="M3 3l5 5M21 3l-5 5M3 21l5-5M21 21l-5-5" stroke="${IG}"/>`,
 REJILLA:`<rect x="2" y="7" width="20" height="10"/><path d="M5 10h14M5 12h14M5 14h14" stroke="${IG}"/>`,
 UI:`<rect x="2" y="6" width="20" height="12"/><path d="M2 15h20M8 10h8" stroke="${IA}"/>`,
@@ -5164,7 +5410,7 @@ const RIB={
   admin:[{t:'Estilos',cols:[{c:'ESTILO',l:'Estilo de texto'},'ACOESTIL','ESTILDIRECTRIZM',['TIPOLIN','ESCALATL','GROSORLIN']]},{t:'Dibujo',cols:['LIMPIA','UNIDADES',['RENOMBRA','AUDIT','RECUPERA']]},{t:'Personalizar',cols:['OPCIONES','BOTONDERECHO','APARIENCIA','EDITARALIAS']}],
   salida:[{t:'Trazar',cols:['TRAZAR',['VISTAPRELIM','ESTILOSTRAZADO','CONFIGPAG'],'CAJETIN','CAPAVENT']},{t:'Exportar',cols:['GUARDAR','GUARDARDXF','PNG']},{t:'Importar',cols:['ABRIR','IMPORTARPDF']}],
   expres:[{t:'Herramientas exprés',cols:['BORRACOTAS',['AISLAROBJETOS','OCULTAROBJETOS','FINAISLAROBJETOS'],['PEGAORIG','ORDENAOBJETOS','SELECCSIMILAR']]}],
-  clima:[{t:'Conductos y redes',cols:['CONDUCTO','EDITCONDUCTO','UNIRCONDUCTO','PREDIMENSIONAR','TUBERIA','MURO']},{t:'Difusión',cols:['DIFUSOR','REJILLA','CATALOGO']},{t:'Equipos',cols:['EQUIPO','TERMAGUA','UI','CASSETTE','UE']},{t:'Cálculo',cols:['CARGAS','REPARTO','CONECTAR','DESCONECTAR','COMPROBARRED']}],
+  clima:[{t:'Conductos y redes',cols:['CONDUCTO','EDITCONDUCTO','UNIRCONDUCTO','PREDIMENSIONAR','TUBERIA','MURO']},{t:'Difusión',cols:['DIFUSOR','REJILLA','CATALOGO']},{t:'Equipos',cols:['EQUIPO','TERMAGUA','UI','CASSETTE','UE']},{t:'Cálculo',cols:['CARGAS','REPARTO','CONECTAR','DESCONECTAR','COMPROBARRED']},{t:'Agua',cols:['TUBAGUA','DATOSTUB','CALCTUB','APPTUB']}],
   pres:[{t:'Presentación',cols:['PRESENTACION','CONFIGPAG','CAJETIN']},{t:'Ventanas de presentación',cols:['VMULT',['ESPACIOM','ESPACIOP']]},{t:'Capas',cols:[{c:'CAPAVENT',l:'Capas de la presentación'},['CAPINUT','CAPREUT']]}]};
 
 
