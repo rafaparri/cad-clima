@@ -305,6 +305,7 @@ const LWS=[0.05,0.09,0.13,0.15,0.18,0.2,0.25,0.3,0.35,0.4,0.5,0.53,0.6,0.7,0.8,1
 const PAPERS={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]};
 const DENS=[1,2,5,10,20,25,50,75,100,125,150,200,250,300,400,500,750,1000,1500,2000,2500,5000];
 const CHANGELOG=[
+  {v:'3.7.1',d:'2026-12-19',t:['Tuberías de agua como los conductos: TUBAGUA solo dibuja el trazado y los terminales se conectan después con CONECTAR (designar o automático).','SUBEBAJA marca subidas y bajadas en un punto de la tubería con su desnivel (símbolo con flecha y rótulo «SUBE / BAJA x m»); CALCTUB lo suma al tramo como longitud vertical y 2 codos. Designando una marca existente se cambia su desnivel.']},
   {v:'3.7',d:'2026-12-16',t:['Tuberías de agua (Clima → Agua): TUBAGUA dibuja la red en unifilar (cada línea es ida + retorno) con su material; DATOSTUB pone diámetro fijo, tramo vertical, codos y válvulas; TERMAGUA → Generador marca el arranque (enfriadora, bomba de calor o caldera).','CALCTUB saca los tramos y nudos del dibujo, suma la potencia de los terminales aguas abajo y dimensiona con los criterios de la hoja CALCULO DE TUBERIAS (tablas de Q mín por material, longitudes equivalentes del Manual Carrier, Darcy con Colebrook o Blasius): diámetro, velocidad, pérdida por metro y acumulada, camino crítico, altura y caudal de bomba, volumen de agua y medición; rotula diámetro y caudal en el plano y exporta CSV.','APPTUB abre la nueva app independiente de cálculo de tuberías (tuberias.html) con la red del plano, para retocarla o calcular redes sin dibujo.']},
   {v:'3.6',d:'2026-12-12',t:['Propiedades del conducto editables: tipo y material (convierte las secciones si pasa de rectangular a circular), sección de todo el conducto, rótulo, uniones inicial y final (recta, zapato, pantalón) y, por tramo, sección, ancho y alto o diámetro, transición y velocidad máxima, con su caudal y velocidad real.']},
   {v:'3.5.1',d:'2026-12-12',t:['REPARTO rotula el equipo en el plano con su modelo (o «Equipo 7 kW (genérico)»), potencia y caudal; si el símbolo no tenía datos, se los pone encima. Opción «Otro equipo, a mano» con marca, modelo, caudal y calor, que se puede guardar en el catálogo.']},
@@ -4350,14 +4351,16 @@ function termGeom(e){
   else if(k==='FC'){box(a,b);L.push(SG(P(-a,-b*.62),P(a,-b*.62)));tx('FC')}
   else if(k==='UTA'){box(a,b);for(const x of [-a*.5,a*.5])L.push(SG(P(x,-b),P(x,b)));L.push(SG(P(-a*.5,-b),P(-a,b)),SG(P(-a*.5,b),P(-a,-b)));tx('UTA')}
   else if(k==='AER'){box(a,b);ring(Math.min(a,b)*.75);tx('AE',Math.min(a,b)*.4)}
+  else if(k==='SB'){const r=Math.min(a,b),up=(+e.dz||0)>=0;F.push(circPts(e.x,e.y,r*.35,14));const q=circPts(e.x,e.y,r,20);q.o=1;F.push(q);const y0=up?-r*.55:r*.55,y1=-y0;L.push(SG(P(0,y0),P(0,y1)),SG(P(0,y1),P(-r*.35,y1-(up?-1:1)*r*.35)),SG(P(0,y1),P(r*.35,y1-(up?-1:1)*r*.35)))}
   else if(k==='GEN'){box(a,b);L.push(SG(P(-a,-b),P(-a*.6,b)),SG(P(a,-b),P(a*.6,b)));tx('GEN',Math.min(a,b)*.38)}
   else if(k==='BAT'){box(a,b);const n=6,q=[];for(let i=0;i<=n;i++)q.push(P(-a*.8+1.6*a*i/n,(i%2?1:-1)*b*.5));for(let i=0;i<n;i++)L.push(SG(q[i],q[i+1]))}
   /* conexión: punto macizo sobre el eje de la red + anillo + cuello hasta el elemento; sin conexión: círculo hueco (y aspa si la conexión se ha roto) */
-  if(S.connSym!==false&&TFAM[k]){const rr=Math.max(40,Math.min(120,Math.min(w,h)*.12));const lk=termLinks(e);
+  if(S.connSym!==false&&TFAM[k]&&!TFAM[k].sb){const rr=Math.max(40,Math.min(120,Math.min(w,h)*.12));const lk=termLinks(e);
     if(lk.length){for(const x of lk){const p=x.p;if(x.d>rr)L.push(SG([e.x,e.y],p));F.push(circPts(p[0],p[1],rr,16));const q=circPts(p[0],p[1],rr*1.7,20);q.o=1;F.push(q);F.push(circPts(e.x,e.y,rr*.55,12))}}
     else{const q=circPts(e.x,e.y,rr,16);q.o=1;F.push(q);if((e.cn||[]).length){const d=rr*.75;L.push(SG([e.x-d,e.y-d],[e.x+d,e.y+d]),SG([e.x-d,e.y+d],[e.x+d,e.y-d]))}}}
-  if(e.lbl!==false){const ext=Math.abs(a*s)+Math.abs(b*c),th=Math.min(150,Math.max(80,Math.max(w,h)*0.17)),lines=[];
-    if(k==='DIF'||k==='REJ'){lines.push(e.mod||(e.shp==='c'?'Ø'+fmt(e.cu||w):fmt(w)+'x'+fmt(h)));if(e.q>0)lines.push(fmtQ(e.q)+' m³/h')}
+  if(e.lbl!==false){const ext=Math.abs(a*s)+Math.abs(b*c),th=k==='SB'?130:Math.min(150,Math.max(80,Math.max(w,h)*0.17)),lines=[];
+    if(k==='SB'){lines.push(((+e.dz||0)>=0?'SUBE ':'BAJA ')+hnum(Math.abs(+e.dz||0),2)+' m')}
+    else if(k==='DIF'||k==='REJ'){lines.push(e.mod||(e.shp==='c'?'Ø'+fmt(e.cu||w):fmt(w)+'x'+fmt(h)));if(e.q>0)lines.push(fmtQ(e.q)+' m³/h')}
     else{if(e.mod)lines.push(e.mod);const P2=[];if(e.pf>0)P2.push('F '+hnum(e.pf)+' kW');if(e.pc>0)P2.push('C '+hnum(e.pc)+' kW');if(P2.length)lines.push(P2.join(' / '));
       if(TFAM[k].air&&e.q>0)lines.push(fmtQ(e.q)+' m³/h');if(TFAM[k].wat){const pw=Math.max(+e.pf||0,+e.pc||0);if(pw>0)lines.push(fmtQ(pw*860/(e.dt||5))+' l/h agua')}}
     lines.forEach((t,i)=>T.push(T_(e.x,e.y-ext-th*0.9-i*th*1.5,th,t,0,'m')))}
@@ -4395,7 +4398,7 @@ async function cConnect(){
   mod();let ok=0,far=0,bad=0;for(const t of tms){if(!termCanNet(t,o)){bad++;continue}if(linkTo(t,o))ok++;else far++}
   after();const w=[];if(far)w.push(`${far} demasiado lejos (acérquelos)`);if(bad)w.push(`${bad} no se pueden conectar a ${o.t==='duct'?'un conducto':'una tubería'}`);
   msg(`${ok} elemento(s) conectado(s)`+(w.length?'. '+w.join('; '):''),ok?'c':'e');
-  if(o.t==='pline'&&o.layer!=='TUBERIAS')msg('Aviso: la polilínea no está en la capa TUBERIAS','e');
+  if(o.t==='pline'&&o.layer!=='TUBERIAS'&&!o.hw)msg('Aviso: la polilínea no está en la capa TUBERIAS ni es tubería de agua','e');
 }
 async function cDisconnect(){
   const s=await gsel('Designe los elementos que va a desconectar');if(!s)return;const tms=s.filter(e=>e.t==='term');if(!tms.length){msg('No ha designado elementos terminales','e');return}
@@ -4742,7 +4745,8 @@ G.HIDRO={MAT,MATORD,LEQ,TEMP,ENTRADA,calc,pickDiam,lambdaOf,leqFor,num,version:'
    app de tuberías). Cada línea representa ida + retorno.
    ===================================================================== */
 TFAM.GEN={n:'Generador (enfriadora, bomba de calor, caldera)',pow:1,wat:1,net:'pipe',gen:1};
-Object.assign(TERM,{GEN:{n:'Generador',w:1200,h:800}});
+TFAM.SB={n:'Subida / bajada de tubería',wat:1,net:'pipe',sb:1};
+Object.assign(TERM,{GEN:{n:'Generador',w:1200,h:800},SB:{n:'Subida / bajada',w:300,h:300}});
 Object.assign(SYM,{GEN:['Generador','EQUIPOS',6]});
 if(!DEF.term.GEN)DEF.term.GEN={w:1200,h:800,q:0,pf:0,pc:0,dt:5};
 const TUBAPP='https://rafaparri.github.io/cad-clima/tuberias.html';
@@ -4765,10 +4769,20 @@ async function cPipeW(){
   for(;;){const q=await gp('Siguiente punto [desHacer] (Intro para terminar)',{base:pts[pts.length-1],kws:['H','U'],enter:true,prev:c=>[PL_([...pts,c],false,{layer:'AGUA'})]});
     if(q===null)break;if(q==='H'||q==='U'){if(pts.length>1)pts.pop();continue}pts.push(q)}
   if(pts.length<2)return;
-  const e=add(PL_(pts,false,{layer:'AGUA',hw:{mat}}));
-  // conectar terminales de agua que estén junto a la nueva tubería y sin red
-  let n=0;for(const t of ents){if(t.t!=='term'||!TFAM[t.k]||!TFAM[t.k].wat||termLinks(t).length)continue;const r=nearOnPath(e.pts,[t.x,t.y]);if(r&&r.d<=linkLim(t,e,r.seg)&&linkTo(t,e))n++}
-  after();msg(`Tubería de agua (${mat}) de ${hnum(plen(pts)/1000,2)} m${n?`; ${n} terminal(es) conectado(s)`:''}. Datos de válvulas y tramos verticales con DATOSTUB; cálculo con CALCTUB.`,'c')}
+  add(PL_(pts,false,{layer:'AGUA',hw:{mat}}));
+  after();msg(`Tubería de agua (${mat}) de ${hnum(plen(pts)/1000,2)} m. Conecte los terminales con CONECTAR, marque subidas y bajadas con SUBEBAJA y calcule con CALCTUB.`,'c')}
+
+/* ---------- SUBEBAJA: subida o bajada de la tubería en un punto ---------- */
+async function cRiseDrop(){
+  ensureLayer('AGUA',5);
+  for(;;){const p=await gp('Punto de la tubería de agua donde sube o baja (o designe una marca existente para cambiarla; Intro para terminar)',{enter:true});if(p==null||typeof p==='string')return;
+    const old=ents.find(t=>t.t==='term'&&t.k==='SB'&&vis(t)&&dist([t.x,t.y],p)<=Math.max(t.w,200));
+    let pipe=null,best=null;if(!old){for(const e of ents){if(!isHw(e)||!vis(e))continue;const r=nearOnPath(e.pts,p);if(r&&(!best||r.d<best.d)){best=r;pipe=e}}
+      if(!pipe||best.d>Math.max(300,40/view.s)){msg('Ese punto no está sobre una tubería de agua (TUBAGUA o DATOSTUB)','e');continue}}
+    const dz=await gnum('Desnivel en metros (positivo sube, negativo baja)',old?old.dz:3);if(dz==null)return;if(!dz){msg('El desnivel no puede ser 0','e');continue}
+    if(old){mod();old.dz=+dz;delete old._bb;after();msg(`Marca cambiada: ${dz>0?'sube':'baja'} ${hnum(Math.abs(dz),2)} m`,'c');continue}
+    const t=add({t:'term',k:'SB',x:best.p[0],y:best.p[1],rot:0,w:300,h:300,dz:+dz,cn:[pipe.id],layer:'AGUA'});
+    after();msg(`${dz>0?'Sube':'Baja'} ${hnum(Math.abs(dz),2)} m: se suma al tramo como longitud y 2 codos. Otro punto o Intro para terminar.`,'c')}}
 
 /* ---------- DATOSTUB: material, accesorios y tramo vertical de una tubería ---------- */
 async function cPipeData(){
@@ -4799,7 +4813,7 @@ function hwNetwork(modo){
   const terms=ents.filter(t=>t.t==='term'&&TFAM[t.k]&&TFAM[t.k].wat&&vis(t));
   const st=new Map(pipes.map(e=>[e,new Set([0,Math.round(plen(e.pts))])]));
   for(const a of pipes)for(const end of [a.pts[0],a.pts[a.pts.length-1]])for(const b of pipes){if(a===b)continue;const r=nearOnPath(b.pts,end);if(r&&r.d<=tol)st.get(b).add(Math.round(r.s))}
-  const tl=[];for(const t of terms){const lk=termLinks(t).filter(x=>isHw(x.o));if(!lk.length){if(t.k==='GEN'||TFAM[t.k].pow)warn.push(`${t.mod||TFAM[t.k].n} sin conectar a ninguna tubería de agua.`);continue}const x=lk[0];st.get(x.o).add(Math.round(x.s));tl.push({t,o:x.o,s:x.s,p:x.p,d:x.d})}
+  const tl=[],sbs=[];for(const t of terms){const lk=termLinks(t).filter(x=>isHw(x.o));if(!lk.length){if(t.k==='GEN'||TFAM[t.k].pow||t.k==='SB')warn.push(`${t.k==='SB'?'Una marca de subida/bajada':(t.mod||TFAM[t.k].n)} sin conectar a ninguna tubería de agua.`);continue}const x=lk[0];st.get(x.o).add(Math.round(x.s));if(t.k==='SB')sbs.push({t,o:x.o,s:Math.round(x.s)});else tl.push({t,o:x.o,s:x.s,p:x.p,d:x.d})}
   const edges=[];
   for(const e of pipes){const P=e.pts,S=[...st.get(e)].sort((a,b)=>a-b).filter((v,i,A)=>i===0||v-A[i-1]>1),vs=vertS(P),h=e.hw||{};
     for(let i=0;i<S.length-1;i++){const s0=S[i],s1=S[i+1],a=nodeAt(pathAt(P,s0).p),b=nodeAt(pathAt(P,s1).p);if(a===b)continue;
@@ -4807,6 +4821,7 @@ function hwNetwork(modo){
       if(i===0){ed.L+=num(h.lv);ed.codos+=num(h.cod);ed.vn+=num(h.vn);ed.va+=num(h.va)}
       edges.push(ed);a.adj.push(ed);b.adj.push(ed)}}
   for(const x of tl){x.n=nodeAt(pathAt(x.o.pts,Math.round(x.s)).p)}
+  for(const b of sbs){const own=edges.filter(ed=>ed.e===b.o);const ed=own.find(ed=>Math.abs(ed.s0-b.s)<=1)||own.find(ed=>Math.abs(ed.s1-b.s)<=1);if(!ed)continue;const dz=+b.t.dz||0;ed.L+=Math.abs(dz);ed.codos+=2;ed.sb=(ed.sb||0)+dz}
   const gens=tl.filter(x=>x.t.k==='GEN');
   return {pipes,nodes,edges,tl,gens,warn}}
 function hwBuild(net,opt){
@@ -5091,7 +5106,8 @@ const CMDS=[
   ['CATALOGO','CAT CATEQ','Catálogo','Clima',()=>cCatalog(),'Catálogo de difusión (Madel, Koolair, Airzone) y equipos (Daikin, Mitsubishi Electric, Midea, Airlan…). Inserta, añade equipos concretos o genéricos y abre las webs de los fabricantes.'],
   ['EQUIPO','EQUIPOAIRE','Equipo de aire','Clima',()=>cCatalog('EQ'),'Inserta una unidad de conductos desde el catálogo. Conectada a un conducto, marca el origen de la red.'],
   ['TERMAGUA','FANCOIL FC UTA AEROTERMO GENERADOR','Terminal de agua','Clima',async()=>{const k=await gkw('Tipo [Fan coil/Uta/Aerotermo/Batería/Generador] <Fan coil>',['F','U','A','B','G'],'F');if(k)await cTerm({F:'FC',U:'UTA',A:'AER',B:'BAT',G:'GEN'}[k])},'Fan coil, UTA, aerotermo, batería de agua o generador (enfriadora, bomba de calor, caldera) con potencia; se conecta a una tubería.'],
-  ['TUBAGUA','TAG TUBERIAAGUA','Tubería de agua','Clima',cPipeW,'Tubería de agua en unifilar (ida + retorno) con su material; conecta los terminales de agua que toque.'],
+  ['TUBAGUA','TAG TUBERIAAGUA','Tubería de agua','Clima',cPipeW,'Tubería de agua en unifilar (ida + retorno) con su material. Usted decide el trazado; después conecte los terminales con CONECTAR.'],
+  ['SUBEBAJA','SB SUBIDA BAJADA','Subida / bajada','Clima',cRiseDrop,'Marca en un punto de la tubería de agua una subida o bajada (desnivel en m); se suma al tramo como longitud vertical y 2 codos.'],
   ['DATOSTUB','DTUB','Datos de tubería','Clima',cPipeData,'Material, diámetro fijo, tramo vertical, codos y válvulas de una tubería de agua (o convierte una polilínea en tubería de agua).'],
   ['CALCTUB','CTUB DIMTUB','Calcular tuberías','Clima',cPipeCalc,'Saca la red de agua del dibujo (generador, tuberías y terminales), dimensiona cada tramo con los criterios de la app de tuberías, da la bomba y la medición, y rotula los diámetros.'],
   ['APPTUB','APPTUBERIAS','App de tuberías','Clima',cPipeApp,'Abre la app de cálculo de tuberías con la red de agua del plano.'],
@@ -5247,7 +5263,7 @@ PREDIMENSIONAR:`<path d="M2 9h13v12"/><path d="M2 15h7v6"/><path d="M15 3h7M18.5
 EDITCONDUCTO:`<path d="M2 8h12v13"/><path d="M2 14h6v7"/><path d="M14 10l6-6 2 2-6 6h-2z" stroke="${IA}"/>`,
 MURO:`<rect x="2" y="8" width="20" height="8"/><path d="M5 16l5-8M10 16l5-8M15 16l5-8" stroke="${IA}"/>`,
 TUBERIA:`<path d="M3 18h7V6h11" stroke="${IY}" stroke-dasharray="3 2"/><circle cx="3" cy="18" r="1.6" fill="${IY}" stroke="${IY}"/>`,
-TUBAGUA:`<path d="M3 18h7V6h11" stroke="#3b82f6" stroke-width="2.2"/><path d="M7 4c0 2-2 3-2 4.5a2 2 0 004 0C9 7 7 6 7 4z" stroke="${IA}"/>`,DATOSTUB:`<path d="M3 18h7V6h11" stroke="#3b82f6" stroke-width="2.2"/><path d="M14 13h7M14 17h7M14 21h5" stroke="${IA}"/>`,CALCTUB:`<path d="M3 18h7V6h11" stroke="#3b82f6" stroke-width="2.2"/><text x="13" y="21" font-size="9" fill="currentColor" stroke="none">DN</text>`,APPTUB:`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 13h8M8 16h5" stroke="${IA}"/>`,
+TUBAGUA:`<path d="M3 18h7V6h11" stroke="#3b82f6" stroke-width="2.2"/><path d="M7 4c0 2-2 3-2 4.5a2 2 0 004 0C9 7 7 6 7 4z" stroke="${IA}"/>`,SUBEBAJA:`<circle cx="12" cy="12" r="8"/><path d="M12 17V7M8.5 10.5L12 7l3.5 3.5" stroke="${IA}"/>`,DATOSTUB:`<path d="M3 18h7V6h11" stroke="#3b82f6" stroke-width="2.2"/><path d="M14 13h7M14 17h7M14 21h5" stroke="${IA}"/>`,CALCTUB:`<path d="M3 18h7V6h11" stroke="#3b82f6" stroke-width="2.2"/><text x="13" y="21" font-size="9" fill="currentColor" stroke="none">DN</text>`,APPTUB:`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 13h8M8 16h5" stroke="${IA}"/>`,
 DIFUSOR:`<rect x="3" y="3" width="18" height="18"/><rect x="8" y="8" width="8" height="8" stroke="${IG}"/><path d="M3 3l5 5M21 3l-5 5M3 21l5-5M21 21l-5-5" stroke="${IG}"/>`,
 REJILLA:`<rect x="2" y="7" width="20" height="10"/><path d="M5 10h14M5 12h14M5 14h14" stroke="${IG}"/>`,
 UI:`<rect x="2" y="6" width="20" height="12"/><path d="M2 15h20M8 10h8" stroke="${IA}"/>`,
@@ -5410,7 +5426,7 @@ const RIB={
   admin:[{t:'Estilos',cols:[{c:'ESTILO',l:'Estilo de texto'},'ACOESTIL','ESTILDIRECTRIZM',['TIPOLIN','ESCALATL','GROSORLIN']]},{t:'Dibujo',cols:['LIMPIA','UNIDADES',['RENOMBRA','AUDIT','RECUPERA']]},{t:'Personalizar',cols:['OPCIONES','BOTONDERECHO','APARIENCIA','EDITARALIAS']}],
   salida:[{t:'Trazar',cols:['TRAZAR',['VISTAPRELIM','ESTILOSTRAZADO','CONFIGPAG'],'CAJETIN','CAPAVENT']},{t:'Exportar',cols:['GUARDAR','GUARDARDXF','PNG']},{t:'Importar',cols:['ABRIR','IMPORTARPDF']}],
   expres:[{t:'Herramientas exprés',cols:['BORRACOTAS',['AISLAROBJETOS','OCULTAROBJETOS','FINAISLAROBJETOS'],['PEGAORIG','ORDENAOBJETOS','SELECCSIMILAR']]}],
-  clima:[{t:'Conductos y redes',cols:['CONDUCTO','EDITCONDUCTO','UNIRCONDUCTO','PREDIMENSIONAR','TUBERIA','MURO']},{t:'Difusión',cols:['DIFUSOR','REJILLA','CATALOGO']},{t:'Equipos',cols:['EQUIPO','TERMAGUA','UI','CASSETTE','UE']},{t:'Cálculo',cols:['CARGAS','REPARTO','CONECTAR','DESCONECTAR','COMPROBARRED']},{t:'Agua',cols:['TUBAGUA','DATOSTUB','CALCTUB','APPTUB']}],
+  clima:[{t:'Conductos y redes',cols:['CONDUCTO','EDITCONDUCTO','UNIRCONDUCTO','PREDIMENSIONAR','TUBERIA','MURO']},{t:'Difusión',cols:['DIFUSOR','REJILLA','CATALOGO']},{t:'Equipos',cols:['EQUIPO','TERMAGUA','UI','CASSETTE','UE']},{t:'Cálculo',cols:['CARGAS','REPARTO','CONECTAR','DESCONECTAR','COMPROBARRED']},{t:'Agua',cols:['TUBAGUA','SUBEBAJA','DATOSTUB','CALCTUB','APPTUB']}],
   pres:[{t:'Presentación',cols:['PRESENTACION','CONFIGPAG','CAJETIN']},{t:'Ventanas de presentación',cols:['VMULT',['ESPACIOM','ESPACIOP']]},{t:'Capas',cols:[{c:'CAPAVENT',l:'Capas de la presentación'},['CAPINUT','CAPREUT']]}]};
 
 
